@@ -1,20 +1,29 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    kotlin("jvm")
+    alias(libs.plugins.kotlinJvm)
     application
 }
 
+// Runs on any JDK from 11 on, not only on the one Gradle uses
 kotlin {
-    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_11
+    }
+}
+java {
+    targetCompatibility = JavaVersion.VERSION_11
 }
 
 dependencies {
     implementation(project(":importer"))
-    implementation("org.xerial:sqlite-jdbc:3.54.1.0")
-    testImplementation(kotlin("test"))
+    implementation(project(":core"))   // the service's media interface
+    implementation(libs.sqlite.jdbc)
+    testImplementation(libs.kotlin.test)
 }
 
 application {
-    mainClass.set("aitona.cli.MainKt")
+    mainClass.set("org.barend.aitona.cli.MainKt")
     applicationName = "gedcom-import"
 }
 

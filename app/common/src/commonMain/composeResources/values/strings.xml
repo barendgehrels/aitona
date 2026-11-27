@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Messages -->
+    <string name="message_log_in_first">Please log in first</string>
+    <string name="message_service_refused">The service refused: %1$s (%2$d)</string>
+    <string name="message_service_unreachable">The service cannot be reached: %1$s</string>
+    <string name="message_session_ended">Your session has ended: please log in again</string>
+
+    <!-- Account -->
+    <string name="password_too_short">At least %1$d characters</string>
+    <string name="password_too_long">At most %1$d characters</string>
+    <string name="password_too_easy">This password is too easy. Choose another one, such as a short sentence.</string>
+    <string name="password_rules_hint">At least %1$d characters. Any character is allowed, spaces too: a sentence is fine.</string>
+    <string name="password_not_allowed">This password is not allowed</string>
+    <string name="error_login">Wrong email address or password</string>
+    <string name="error_no_access">This account has no access (anymore). Ask the administrator.</string>
+    <string name="error_too_many_requests">Too many attempts. Wait a minute and try again.</string>
+    <string name="error_current_password_wrong">The current password is wrong</string>
+    <string name="error_enter_email">Enter your email address</string>
+    <string name="error_enter_password">Enter your password</string>
+    <string name="error_enter_email_first">Enter your email address first</string>
+    <string name="error_enter_current_password">Enter your current password</string>
+    <string name="error_same_password">Choose a password other than the current one</string>
+    <string name="message_reset_sent">If %1$s has an account, an email with a link to choose a new password is on its way</string>
+    <string name="message_password_changed">Your password has been changed. Your other devices are logged out.</string>
+    <string name="login_intro">Log in with your email address and the password you chose.</string>
+    <string name="label_email">Email address</string>
+    <string name="label_password">Password</string>
+    <string name="button_log_in">Log in</string>
+    <string name="button_forgot_password">Forgot password</string>
+    <string name="login_no_account">No account? Accounts are by invitation: ask the administrator of the family tree.</string>
+    <string name="menu_change_password">Change password</string>
+    <string name="menu_log_out">Log out</string>
+    <string name="label_current_password">Current password</string>
+    <string name="label_new_password">New password</string>
+    <string name="button_change">Change</string>
+
+    <!-- Common buttons -->
+    <string name="button_cancel">Cancel</string>
+    <string name="button_save">Save</string>
+    <string name="button_delete">Delete</string>
+    <string name="button_remove">Remove</string>
+    <string name="button_add">Add</string>
+    <string name="button_close">Close</string>
+    <string name="button_search">Search</string>
+    <string name="button_edit">Edit</string>
+    <string name="button_open">Open</string>
+    <string name="button_open_original">Open original</string>
+    <string name="button_upload">Upload</string>
+
+    <!-- Tree -->
+    <string name="search_placeholder">Name, id or year</string>
+    <string name="search_nothing_found">Nothing found</string>
+    <plurals name="search_first_found">
+        <item quantity="one">The first %1$d found</item>
+        <item quantity="other">The first %1$d found</item>
+    </plurals>
+    <plurals name="search_found">
+        <item quantity="one">%1$d found</item>
+        <item quantity="other">%1$d found</item>
+    </plurals>
+    <string name="tree_descendants">Descendants</string>
+    <string name="tree_ancestors_of_selected">Ancestors of selected</string>
+    <string name="tree_ancestors_of">Ancestors of %1$s</string>
+    <string name="tree_exporting">Exporting…</string>
+    <string name="tree_export_gedcom">Export GEDCOM</string>
+    <string name="tree_reload">Reload</string>
+    <string name="tree_back">‹ Tree</string>
+    <string name="tree_spouses">Spouses (%1$s)</string>
+    <string name="adopted">%1$s (adopted)</string>
+    <string name="node_name">Name</string>
+    <string name="node_lifetime">Lifetime</string>
+    <string name="node_age">Age</string>
+    <string name="node_birth">Birth</string>
+    <string name="node_death">Death</string>
+    <string name="node_descendants">Descendants</string>
+    <string name="node_id">Id</string>
+
+    <!-- Tree messages -->
+    <string name="message_exported_to">Exported to %1$s</string>
+    <string name="message_not_saved">Not saved: %1$s</string>
+    <string name="message_not_read">Not read: %1$s</string>
+    <string name="message_relative_added">%1$s was added</string>
+    <string name="message_new_relative_added">The new relative was added</string>
+    <string name="message_deleted">%1$s was deleted</string>
+
+    <!-- Delete an individual -->
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_cannot_be_undone">This cannot be undone.</string>
+    <string name="delete_with">With %1$s. Notes and media also used for others stay.</string>
+    <string name="delete_family_goes">The family with %1$s goes too: nothing of its own is left in it.</string>
+    <string name="delete_family_stays">The family with %1$s stays.</string>
+    <string name="delete_nobody_else">nobody else</string>
+    <plurals name="count_names">
+        <item quantity="one">%1$d name</item>
+        <item quantity="other">%1$d names</item>
+    </plurals>
+    <plurals name="count_events">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
+    </plurals>
+    <plurals name="count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="count_media">
+        <item quantity="one">%1$d image or file</item>
+        <item quantity="other">%1$d images or files</item>
+    </plurals>
+    <plurals name="count_sources_cited">
+        <item quantity="one">%1$d source cited</item>
+        <item quantity="other">%1$d sources cited</item>
+    </plurals>
+
+    <!-- GEDCOM events and attributes -->
+    <string name="event_birt">Birth</string>
+    <string name="event_chr">Christening</string>
+    <string name="event_bapm">Baptism</string>
+    <string name="event_deat">Death</string>
+    <string name="event_buri">Burial</string>
+    <string name="event_crem">Cremation</string>
+    <string name="event_adop">Adoption</string>
+    <string name="event_barm">Bar mitzvah</string>
+    <string name="event_basm">Bas mitzvah</string>
+    <string name="event_bles">Blessing</string>
+    <string name="event_chra">Adult christening</string>
+    <string name="event_conf">Confirmation</string>
+    <string name="event_fcom">First communion</string>
+    <string name="event_ordn">Ordination</string>
+    <string name="event_natu">Naturalization</string>
+    <string name="event_emig">Emigration</string>
+    <string name="event_immi">Immigration</string>
+    <string name="event_cens">Census</string>
+    <string name="event_prob">Probate</string>
+    <string name="event_will">Will</string>
+    <string name="event_grad">Graduation</string>
+    <string name="event_reti">Retirement</string>
+    <string name="event_resi">Residence</string>
+    <string name="event_occu">Occupation</string>
+    <string name="event_educ">Education</string>
+    <string name="event_reli">Religion</string>
+    <string name="event_titl">Title</string>
+    <string name="event_nati">Nationality</string>
+    <string name="event_cast">Caste</string>
+    <string name="event_dscr">Description</string>
+    <string name="event_prop">Property</string>
+    <string name="event_ssn">Social security number</string>
+    <string name="event_idno">Id number</string>
+    <string name="event_nchi">Number of children</string>
+    <string name="event_nmr">Number of marriages</string>
+    <string name="event_marr">Marriage</string>
+    <string name="event_marb">Marriage banns</string>
+    <string name="event_marc">Marriage contract</string>
+    <string name="event_marl">Marriage license</string>
+    <string name="event_mars">Marriage settlement</string>
+    <string name="event_enga">Engagement</string>
+    <string name="event_div">Divorce</string>
+    <string name="event_divf">Divorce filed</string>
+    <string name="event_anul">Annulment</string>
+    <string name="event_even">Event</string>
+    <string name="event_fact">Fact</string>
+
+    <!-- Kinds of names -->
+    <string name="name_name">Name</string>
+    <string name="name_aka">Also known as</string>
+    <string name="name_marnm">Married name</string>
+    <string name="name_birn">Birth name</string>
+
+    <!-- Person -->
+    <string name="name_label">%1$s: %2$s</string>
+    <string name="event_with">with %1$s</string>
+    <string name="event_age">age %1$s</string>
+    <string name="event_cause">cause: %1$s</string>
+    <string name="problem_unknown_event_kind">Unknown kind of event</string>
+    <string name="problem_event_needs_type">Say what the event is (description)</string>
+    <string name="problem_event_field_too_long">A field can have at most %1$d characters</string>
+    <string name="problem_event_field_one_line">A field is one line</string>
+    <string name="problem_no_names">An individual keeps at least one name</string>
+    <string name="problem_name_twice">A name appears twice</string>
+    <string name="problem_name_empty">A name needs a given name or a surname</string>
+    <string name="problem_name_slash">A name cannot contain a slash (/)</string>
+    <string name="problem_name_one_line">A name is one line</string>
+    <string name="problem_name_too_long">A name part can have at most %1$d characters</string>
+    <string name="problem_note_empty">A note needs text</string>
+    <string name="problem_note_too_long">A note can have at most %1$d characters</string>
+    <string name="problem_relative_no_name">Give a first name or a surname</string>
+    <string name="problem_relative_family">Only a child or a partner is added to a chosen family</string>
+    <string name="problem_media_title_too_long">A title can have at most %1$d characters</string>
+    <string name="problem_media_too_large">The file is larger than %1$d MB</string>
+
+    <!-- Event editor -->
+    <string name="event_new">New event</string>
+    <string name="event_title">Event</string>
+    <string name="label_for">For</string>
+    <string name="label_kind">Kind</string>
+    <string name="label_value">Value (such as the occupation itself)</string>
+    <string name="label_type_required">What it is (required)</string>
+    <string name="label_description">Description</string>
+    <string name="label_date">Date</string>
+    <string name="label_place">Place</string>
+    <string name="label_age">Age</string>
+    <string name="label_cause">Cause</string>
+    <string name="help_date_title">How to write a date</string>
+    <string name="help_date_1">2 OCT 1822, OCT 1822 or 1822</string>
+    <string name="help_date_2">15-05-1995 (becomes 15 MAY 1995)</string>
+    <string name="help_date_3">ABT 1850 (about), EST 1850 (estimated)</string>
+    <string name="help_date_4">BEF 1900 (before), AFT 1900 (after)</string>
+    <string name="help_date_5">BET 1850 AND 1860 (between)</string>
+    <string name="help_date_6">FROM 1900 TO 1905 (a period)</string>
+    <string name="help_date_7">(the day after): free text between brackets</string>
+    <string name="help_age_title">How to write an age</string>
+    <string name="help_age_1">42y (years)</string>
+    <string name="help_age_2">42y 3m (years and months)</string>
+    <string name="help_age_3">6m 2d (months and days)</string>
+    <string name="help_age_4">&lt; 1y (less than), &gt; 80y (more than)</string>
+    <string name="help_age_5">CHILD, INFANT or STILLBORN</string>
+    <string name="event_delete_confirm">Delete this event? Press Delete again.</string>
+    <plurals name="event_delete_confirm_sources">
+        <item quantity="one">Delete this event, with the source cited for it? Press Delete again.</item>
+        <item quantity="other">Delete this event, with the %1$d sources cited for it? Press Delete again.</item>
+    </plurals>
+    <string name="owner_family_with">Family with %1$s</string>
+    <string name="owner_family_without_partner_with">Family without partner, with %1$s</string>
+    <string name="owner_family_without_partner">Family without partner</string>
+
+    <!-- Names editor -->
+    <string name="names_title">Names</string>
+    <string name="names_add">Name</string>
+    <plurals name="names_removed_citations">
+        <item quantity="one">Saving also removes the source cited for the removed names</item>
+        <item quantity="other">Saving also removes the %1$d sources cited for the removed names</item>
+    </plurals>
+    <string name="names_main">Main name</string>
+    <string name="names_number">Name %1$d</string>
+    <plurals name="sources_cited">
+        <item quantity="one">%1$d source cited</item>
+        <item quantity="other">%1$d sources cited</item>
+    </plurals>
+    <string name="label_given_names">Given names</string>
+    <string name="label_surname">Surname</string>
+    <string name="label_suffix">Suffix</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+
+    <!-- Note editor -->
+    <string name="note_new">New note</string>
+    <string name="note_title">Note</string>
+    <string name="note_shared">This note is used elsewhere too: a change shows there as well.</string>
+    <string name="note_remove_shared_confirm">Remove this note here? It stays where else it is used. Press Delete again.</string>
+    <string name="note_delete_confirm">Delete this note? Press Delete again.</string>
+    <plurals name="note_delete_confirm_sources">
+        <item quantity="one">Delete this note, with the source cited for it? Press Delete again.</item>
+        <item quantity="other">Delete this note, with the %1$d sources cited for it? Press Delete again.</item>
+    </plurals>
+
+    <!-- Relatives -->
+    <string name="relative_menu">Relative ▾</string>
+    <string name="relative_father">Father</string>
+    <string name="relative_mother">Mother</string>
+    <string name="relative_spouse">Spouse</string>
+    <string name="relative_child">Child</string>
+    <string name="relative_sibling">Brother or sister</string>
+    <string name="relative_new_father">New father of %1$s</string>
+    <string name="relative_new_mother">New mother of %1$s</string>
+    <string name="relative_new_spouse">New spouse of %1$s</string>
+    <string name="relative_new_child">New child of %1$s</string>
+    <string name="relative_new_sibling">New brother or sister of %1$s</string>
+    <string name="sex_male">Male</string>
+    <string name="sex_female">Female</string>
+    <string name="sex_unknown">Unknown</string>
+    <string name="label_in">In</string>
+    <string name="label_sex">Sex</string>
+    <string name="label_first_names">First names</string>
+    <string name="label_birth_date">Birth date</string>
+    <string name="label_birth_place">Birth place</string>
+    <string name="label_death_date">Death date</string>
+    <string name="label_death_place">Death place</string>
+    <string name="family_new_without_partner">A new family without partner</string>
+    <string name="family_new">A new family</string>
+
+    <!-- Media editor -->
+    <string name="media_new_image">New image</string>
+    <string name="media_new_file">New file</string>
+    <string name="media_image">Image</string>
+    <string name="media_file">File</string>
+    <string name="label_title">Title</string>
+    <string name="media_image_shared">This image is used elsewhere too: another title shows there as well.</string>
+    <string name="media_file_shared">This file is used elsewhere too: another title shows there as well.</string>
+    <string name="media_remove_image_shared_confirm">Remove this image here? It stays where else it is used. Press Remove again.</string>
+    <string name="media_remove_file_shared_confirm">Remove this file here? It stays where else it is used. Press Remove again.</string>
+    <string name="media_remove_image_confirm">Remove this image? Press Remove again.</string>
+    <string name="media_remove_file_confirm">Remove this file? Press Remove again.</string>
+
+    <!-- Person details -->
+    <string name="person_edit_names">Edit names</string>
+    <string name="person_events">Events</string>
+    <string name="person_add_event">Event</string>
+    <string name="person_no_events">No events</string>
+    <string name="person_media_tab">Media (%1$d)</string>
+    <string name="person_notes_tab">Notes (%1$d)</string>
+    <string name="person_add_note">Note</string>
+    <string name="person_no_notes">No notes</string>
+    <string name="person_note_family">family</string>
+    <string name="person_add_media">Image or file</string>
+    <string name="person_no_media">No media</string>
+    <string name="person_none_known">None known</string>
+    <string name="person_parents">Parents</string>
+    <string name="person_spouses">Spouses</string>
+    <string name="person_children">Children</string>
+    <string name="person_select">Select a person in the tree</string>
+    <string name="media_not_uploaded">Not uploaded</string>
+
+    <!-- Image viewer -->
+    <string name="image_on_this_image">On this image</string>
+    <string name="image_place_hint">Choose someone, then click on the image where they are.</string>
+    <string name="image_remove_arrow">Remove arrow</string>
+    <string name="image_not_on_image">Not on this image</string>
+    <string name="image_someone_else">Someone else on it</string>
+    <string name="image_nobody_found">Nobody found</string>
+
+    <!-- Desktop file dialogs -->
+    <string name="dialog_save">Save</string>
+    <string name="dialog_choose_file">Choose a file</string>
+
+    <!-- Navigation, and the parts besides the tree -->
+    <string name="nav_tree">Tree</string>
+    <string name="nav_documents">Documents</string>
+    <string name="nav_info">Info</string>
+    <string name="nav_settings">Settings</string>
+    <string name="documents_empty">Newsletters and other documents will appear here.</string>
+    <string name="info_how_title">How it works</string>
+    <string name="info_how_text">The tree shows the descendants. Tap a person to see their details, relatives, notes and media, or show their ancestors.</string>
+    <string name="info_background_title">Background</string>
+    <string name="info_background_text">More about the family and the sources will follow.</string>
+    <string name="settings_account">Account</string>
+    <string name="settings_reload_text">The tree and the documents anew from the service, with the changes made elsewhere.</string>
+    <string name="settings_export_title">Export</string>
+    <string name="settings_export_text">The whole tree as a GEDCOM file, for other genealogy programs.</string>
+    <string name="settings_export_unavailable">Exporting is possible in the desktop and web apps.</string>
+
+</resources>

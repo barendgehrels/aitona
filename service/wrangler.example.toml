@@ -1,0 +1,84 @@
+# The Aitona service: a Kotlin/JS worker, with one family tree in its D1 database.
+# Copy this file to wrangler.toml (in .gitignore) and fill in the <placeholders>.
+# Build first with ./gradlew :service:build
+#   npx wrangler d1 migrations apply aitona --local    (once, and after a new migration)
+#   npx wrangler dev        (local, with service/.env for the secrets)
+#   npx wrangler deploy
+# The first deploy, in this order:
+#   1. npx wrangler d1 migrations apply aitona --remote
+#   2. npx wrangler secret put for IMPORT_TOKEN, TOKEN_SECRET, MEDIA_LINK_SECRET, RESEND_API_KEY
+#   3. The domain of MAIL_FROM verified in Resend (its DNS records), and PUBLIC_URL set below
+#   4. npx wrangler deploy
+#   5. Before anyone chooses a password: on the Free plan, check that /invite/accept and /login
+#      stay within the CPU limit (PASSWORD_ITERATIONS below)
+#   6. The first administrator: POST /users/invite with the IMPORT_TOKEN (README.md, "Accounts")
+name = "aitona-service-<random-suffix>"   # a random suffix: the workers.dev address is public
+main = "index.js"
+compatibility_date = "2026-06-16"
+minify = true                # less code to parse at each cold start
+upload_source_maps = true    # readable stack traces in Cloudflare's logs despite minify
+
+[vars]
+# The web apps' origins, comma-separated, for CORS. http://localhost:8080 (the local web app) is
+# always allowed.
+ALLOWED_ORIGIN = ""
+# "true": the tree, its details and its media for anyone, without logging in; changing the
+# data still needs the IMPORT_TOKEN or a user with permission. Only for public data: the Bach
+# sample, locally or as a demo Worker with its own D1 and R2. Never with the family's data.
+TREE_PUBLIC = "false"
+# The worker's own address, for the links in the emails (locally http://localhost:8787).
+PUBLIC_URL = "https://<worker-address>"
+# The name in the emails and on the password pages.
+SITE_NAME = "Stamboom <family>"
+# The sender of the emails, on a domain verified in Resend.
+MAIL_FROM = "Stamboom FAMILY <stamboom@VERIFIED-DOMAIN>"
+# The web app, linked from the password pages after choosing a password. Optional.
+APP_URL = ""
+# PBKDF2 iterations of new password hashes: 100000 (the most Workers allow) unless the Free
+# plan's CPU limit cuts /login off; then lower for a while, at least 10000. Optional. A login
+# checks a password with the iterations of its own hash: lowering this helps existing users only
+# after they chose a new password, so settle it before anyone chooses one.
+# PASSWORD_ITERATIONS = "100000"
+
+# Secrets (npx wrangler secret put NAME; locally in service/.env):
+#   IMPORT_TOKEN: the bearer token of the CLI (POST /import, POST /media, POST /media/missing,
+#     and POST /users/invite for the first administrator)
+#   TOKEN_SECRET: signs the access tokens (openssl rand -base64 32). To rotate: the old one
+#     in TOKEN_SECRET_PREVIOUS for an hour, then remove that
+#   RESEND_API_KEY: sends the invite and password emails
+#   MEDIA_LINK_SECRET: signs the 5-minute links of originals (openssl rand -base64 32)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "aitona"
+database_id = "<d1-database-id>"   # npx wrangler d1 create aitona
+migrations_dir = "migrations"
+
+# The media files (photos, documents): private, reached only through this worker, which checks
+# who may read them. Never enable public access (r2.dev or a custom domain) on this bucket.
+#   npx wrangler r2 bucket create aitona-media      (locally, wrangler dev simulates it)
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "aitona-media"
+
+# Cloudflare Images: the display copy of an uploaded image (a WebP of at most 1024 px), once per
+# upload. Within the free transformations a month.
+[images]
+binding = "IMAGES"
+
+# Rate limits; the period can only be 10 or 60 seconds. The namespace ids are unique in the
+# Cloudflare account.
+[[ratelimits]]
+name = "LOGIN_LIMITER"       # /login and /change_password per IP and per address, the links per IP
+namespace_id = "2001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "ACCOUNT_LIMITER"     # /password_reset per IP address; invites per administrator
+namespace_id = "2002"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "MAIL_LIMITER"        # all emails of the service together: the Resend quota
+namespace_id = "2003"
+simple = { limit = 10, period = 60 }

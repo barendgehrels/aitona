@@ -1,0 +1,150 @@
+package org.barend.aitona.person
+
+import kotlinx.serialization.Serializable
+
+// The media files (the OBJE files of the GEDCOM file, later also other documents), in R2.
+//   POST /media/missing   which of these files must be uploaded (new, or changed)
+//   POST /media?file=...  upload one file: the bytes as the body, its type as Content-Type
+//   GET  /media/<sha256>/original, GET /media/<sha256>/display (an image, as WebP)
+// The first two need the import token, as POST /import.
+
+/** The query parameter of POST /media: the path, as gc_OBJE.gcFILE writes it */
+const val MEDIA_FILE_PARAMETER = "file"
+
+const val MEDIA_ORIGINAL = "original"
+const val MEDIA_DISPLAY = "display"
+
+/** The longest side of the display copy of an image */
+const val MEDIA_DISPLAY_SIZE = 1024
+
+/** Cloudflare refuses larger request bodies (100 MB on the Free and Pro plans) */
+const val MAX_MEDIA_BYTES = 95L * 1024 * 1024
+
+@Serializable
+data class MediaFile(val file: String, val sha256: String)
+
+@Serializable
+data class MissingMediaRequest(val files: List<MediaFile>)
+
+/** The files of the request that are not stored, or stored with another sha256 */
+@Serializable
+data class MissingMediaResponse(val missing: List<String>)
+
+@Serializable
+data class MediaUploadResponse(
+    val file: String,
+    val sha256: String,
+    val byteCount: Long,
+    /** False for a document, or an image that Cloudflare Images could not read */
+    val display: Boolean,
+    val width: Int? = null,
+    val height: Int? = null,
+)
+
+/** A sha256 as the service writes it: 64 lowercase hex digits */
+fun isValidSha256(value: String): Boolean = value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
+
+private val CONTENT_TYPES = mapOf(
+    "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "gif" to "image/gif",
+    "webp" to "image/webp", "heic" to "image/heic", "heif" to "image/heif", "avif" to "image/avif",
+    "bmp" to "image/bmp", "tif" to "image/tiff", "tiff" to "image/tiff", "svg" to "image/svg+xml",
+    "pdf" to "application/pdf", "txt" to "text/plain", "htm" to "text/html", "html" to "text/html",
+    "doc" to "application/msword", "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "mp3" to "audio/mpeg", "wav" to "audio/wav", "mp4" to "video/mp4", "avi" to "video/x-msvideo",
+)
+
+/**
+ * The content type of a media file, by the extension of its path (Windows or Unix), else by the
+ * GEDCOM FORM ("jpg"); application/octet-stream when neither is known.
+ */
+fun contentTypeOf(file: String, form: String? = null): String {
+    val name = file.substringAfterLast('/').substringAfterLast('\\')
+    val extension = name.substringAfterLast('.', "").lowercase()
+    return CONTENT_TYPES[extension] ?: form?.lowercase()?.trim()?.let { CONTENT_TYPES[it] } ?: "application/octet-stream"
+}
+
+/** Cloudflare Images can make a display copy of these */
+fun canHaveDisplay(contentType: String): Boolean =
+    contentType in setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif", "image/avif")
+
+/** How long a link to an original (POST /media/link) is valid. */
+const val MEDIA_LINK_SECONDS = 300
+
+const val MEDIA_LINK_EXPIRES_PARAMETER = "expires"
+const val MEDIA_LINK_SIGNATURE_PARAMETER = "signature"
+
+/** POST /media/link: a short-lived URL of an original, to open in the browser. */
+const val PATH_MEDIA_LINK = "media/link"
+
+@Serializable
+data class MediaLinkRequest(val sha256: String)
+
+@Serializable
+data class MediaLinkResponse(val url: String)
+
+// The media of an individual in the Studio (a user with EDIT), one at a time:
+//   POST /person/media?individual=12&name=opa.jpg&title=...  a new file (needs UPLOAD_MEDIA too):
+//        the bytes as the body, its type as Content-Type
+//   POST /person/media/change   with ChangeMediaRequest: another title
+//   POST /person/media/delete   with DeleteMediaRequest: no longer linked to the individual
+//   POST /person/media/arrow    with MediaArrowRequest: the arrow to someone on an image
+//   POST /person/media/person   with MediaPersonRequest: someone else on the image (shares it), or no longer
+// The answer is the individual's new PersonResponse.
+
+const val PATH_PERSON_MEDIA = "person/media"
+const val PATH_PERSON_MEDIA_CHANGE = "person/media/change"
+const val PATH_PERSON_MEDIA_DELETE = "person/media/delete"
+const val PATH_PERSON_MEDIA_ARROW = "person/media/arrow"
+const val PATH_PERSON_MEDIA_PERSON = "person/media/person"
+
+const val MEDIA_INDIVIDUAL_PARAMETER = "individual"
+const val MEDIA_NAME_PARAMETER = "name"
+const val MEDIA_TITLE_PARAMETER = "title"
+
+const val MAX_MEDIA_TITLE_LENGTH = 500
+
+@Serializable
+data class ChangeMediaRequest(val individual: Int, val media: Int, val title: String)
+
+@Serializable
+data class DeleteMediaRequest(val individual: Int, val media: Int)
+
+/**
+ * The arrow on image [media] (shown with [individual]) to [person], who is linked to it too: at
+ * [x], [y] (relative, 0..1), or none when they are null.
+ */
+@Serializable
+data class MediaArrowRequest(val individual: Int, val media: Int, val person: Int, val x: Double? = null, val y: Double? = null) {
+    val isValid: Boolean get() = (x == null && y == null) || (x != null && y != null && x in 0.0..1.0 && y in 0.0..1.0)
+}
+
+/** Links image [media] (shown with [individual]) to [person] as well; with [remove] no longer, with their arrow */
+@Serializable
+data class MediaPersonRequest(val individual: Int, val media: Int, val person: Int, val remove: Boolean = false)
+
+private const val MAX_MEDIA_NAME_LENGTH = 120
+
+/** The name of a file without its folders, and without characters that would confuse a path */
+fun safeMediaName(name: String): String {
+    val last = name.substringAfterLast('/').substringAfterLast('\\').trim()
+    val cleaned = last.map { if (it.code < 32 || it in "\"<>|:*?") '_' else it }.joinToString("")
+    if (cleaned.isEmpty() || cleaned.all { it == '.' }) return "file"
+    if (cleaned.length <= MAX_MEDIA_NAME_LENGTH) return cleaned
+    val extension = cleaned.substringAfterLast('.', "").take(10)
+    val base = cleaned.take(MAX_MEDIA_NAME_LENGTH - extension.length - 1)
+    return if (extension.isEmpty()) cleaned.take(MAX_MEDIA_NAME_LENGTH) else "$base.$extension"
+}
+
+/**
+ * The path (gc_OBJE.gcFILE) of a file uploaded in the Studio: by its contents, so two different
+ * files with the same name never replace each other.
+ */
+fun uploadedMediaPath(sha256: String, name: String): String = "aitona/${sha256.take(12)}/${safeMediaName(name)}"
+
+/** GEDCOM FORM: the extension in lower case ("jpg"); null without one */
+fun mediaForm(name: String): String? =
+    safeMediaName(name).substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() && it.length <= 10 }
+
+/** The title proposed for a new file: its name without the extension, "opa_1920" → "opa 1920" */
+fun proposedMediaTitle(name: String): String =
+    safeMediaName(name).let { if ('.' in it) it.substringBeforeLast('.') else it }.replace('_', ' ').trim()

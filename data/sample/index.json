@@ -1,0 +1,17 @@
+{
+  "folders": [
+    {
+      "folder": "music",
+      "title": "Music",
+      "description": "Sheet music of the family's compositions",
+      "documents": [
+        {
+          "file": "bach-bwv-846.pdf",
+          "title": "Prelude in C major, BWV 846",
+          "date": "1722-01-01",
+          "description": "From the Well-Tempered Clavier, Book I"
+        }
+      ]
+    }
+  ]
+}

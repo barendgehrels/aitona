@@ -1,17 +1,24 @@
-// Standalone GEDCOM importer: pure Kotlin, no platform dependencies.
-// All code lives in commonMain so it can later be compiled for other
-// targets (e.g. JS/Wasm for Cloudflare, or the KMP app).
+// Standalone GEDCOM importer: pure Kotlin, no dependencies.
+// jvm: the command-line tool; js: the Cloudflare Worker (service).
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    kotlin("multiplatform")
+    alias(libs.plugins.kotlinMultiplatform)
 }
 
 kotlin {
-    jvmToolchain(17)
-    jvm()
+    jvm {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_11
+        }
+    }
+    js {
+        nodejs()
+    }
 
     sourceSets {
         commonTest.dependencies {
-            implementation(kotlin("test"))
+            implementation(libs.kotlin.test)
         }
     }
 }

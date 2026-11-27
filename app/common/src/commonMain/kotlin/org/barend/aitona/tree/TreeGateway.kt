@@ -1,0 +1,164 @@
+package org.barend.aitona.tree
+
+import org.barend.aitona.person.MediaLinkRequest
+import org.barend.aitona.person.MediaLinkResponse
+import org.barend.aitona.person.PATH_MEDIA_LINK
+import org.barend.aitona.foundation.NetworkClient
+import org.barend.aitona.foundation.SessionStore
+import org.barend.aitona.gedcom.PATH_EXPORT
+import org.barend.aitona.person.DeleteEventRequest
+import org.barend.aitona.person.DeleteNoteRequest
+import org.barend.aitona.person.AddRelativeRequest
+import org.barend.aitona.person.AddRelativeResponse
+import org.barend.aitona.person.PATH_PERSON_RELATIVE
+import org.barend.aitona.person.DeleteIndividualRequest
+import org.barend.aitona.person.DeleteIndividualResponse
+import org.barend.aitona.person.PATH_PERSON_DELETE
+import org.barend.aitona.person.ChangeMediaRequest
+import org.barend.aitona.person.DeleteMediaRequest
+import org.barend.aitona.person.MediaArrowRequest
+import org.barend.aitona.person.MediaPersonRequest
+import org.barend.aitona.person.MEDIA_INDIVIDUAL_PARAMETER
+import org.barend.aitona.person.MEDIA_NAME_PARAMETER
+import org.barend.aitona.person.MEDIA_TITLE_PARAMETER
+import org.barend.aitona.person.PATH_PERSON_MEDIA
+import org.barend.aitona.person.PATH_PERSON_MEDIA_CHANGE
+import org.barend.aitona.person.PATH_PERSON_MEDIA_ARROW
+import org.barend.aitona.person.PATH_PERSON_MEDIA_DELETE
+import org.barend.aitona.person.PATH_PERSON_MEDIA_PERSON
+import org.barend.aitona.person.contentTypeOf
+import org.barend.aitona.person.NoteRequest
+import org.barend.aitona.person.PATH_PERSON_NOTE
+import org.barend.aitona.person.PATH_PERSON_NOTE_DELETE
+import org.barend.aitona.person.EventRequest
+import org.barend.aitona.person.NamesRequest
+import org.barend.aitona.person.PATH_PERSON_EVENT
+import org.barend.aitona.person.PATH_PERSON_EVENT_DELETE
+import org.barend.aitona.person.PATH_PERSON_NAMES
+import org.barend.aitona.person.PersonRequest
+import org.barend.aitona.person.PersonResponse
+
+interface TreeGateway {
+    suspend fun tree(): Result<Genealogy>
+
+    suspend fun person(id: Int): Result<PersonResponse>
+
+    /** Stores all names of an individual; the answer is the individual anew */
+    suspend fun saveNames(request: NamesRequest): Result<PersonResponse>
+
+    /** Stores a new or changed event; the answer is the individual anew */
+    suspend fun saveEvent(request: EventRequest): Result<PersonResponse>
+
+    suspend fun deleteEvent(request: DeleteEventRequest): Result<PersonResponse>
+
+    /** Stores a new or changed note; the answer is the individual anew */
+    suspend fun saveNote(request: NoteRequest): Result<PersonResponse>
+
+    suspend fun deleteNote(request: DeleteNoteRequest): Result<PersonResponse>
+
+    /** Adds a new individual as a relative; the answer has the individual anew, and the tree's changes */
+    suspend fun addRelative(request: AddRelativeRequest): Result<AddRelativeResponse>
+
+    /** Deletes an individual, or tells what would go with them (preview) */
+    suspend fun deleteIndividual(request: DeleteIndividualRequest): Result<DeleteIndividualResponse>
+
+    /** Uploads a file ([name], [bytes]) for [individual], with [title]; the answer is the individual anew */
+    suspend fun addMedia(individual: Int, name: String, title: String, bytes: ByteArray): Result<PersonResponse>
+
+    suspend fun changeMedia(request: ChangeMediaRequest): Result<PersonResponse>
+
+    suspend fun deleteMedia(request: DeleteMediaRequest): Result<PersonResponse>
+
+    /** POST /person/media/arrow: the arrow to someone on an image; the individual's new details */
+    suspend fun setArrow(request: MediaArrowRequest): Result<PersonResponse>
+
+    /** POST /person/media/person: someone else on an image, or no longer; the individual's new details */
+    suspend fun linkMediaPerson(request: MediaPersonRequest): Result<PersonResponse>
+
+    /** A media file; [variant]: MEDIA_DISPLAY or MEDIA_ORIGINAL */
+    suspend fun media(sha256: String, variant: String): Result<ByteArray>
+
+    /** The whole tree as a GEDCOM file: its name and its text */
+    suspend fun exportGedcom(): Result<ExportedFile>
+
+    /** A short-lived URL of an original, to open it outside the app (which cannot send the token) */
+    suspend fun mediaLink(sha256: String): Result<String>
+}
+
+data class ExportedFile(val name: String, val text: String)
+
+/** Every call with the user's token. */
+class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
+    override suspend fun tree(): Result<Genealogy> = session.withIdToken { idToken ->
+        NetworkClient.postJson<Unit, TreeResponse>("tree", idToken = idToken).map { Genealogy(it) }
+    }
+
+    override suspend fun person(id: Int): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<PersonRequest, PersonResponse>("person", PersonRequest(id), idToken)
+    }
+
+    override suspend fun saveNames(request: NamesRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<NamesRequest, PersonResponse>(PATH_PERSON_NAMES, request, idToken)
+    }
+
+    override suspend fun media(sha256: String, variant: String): Result<ByteArray> = session.withIdToken { idToken ->
+        NetworkClient.getBytes("media/$sha256/$variant", idToken)
+    }
+
+    override suspend fun saveEvent(request: EventRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<EventRequest, PersonResponse>(PATH_PERSON_EVENT, request, idToken)
+    }
+
+    override suspend fun deleteEvent(request: DeleteEventRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<DeleteEventRequest, PersonResponse>(PATH_PERSON_EVENT_DELETE, request, idToken)
+    }
+
+    override suspend fun saveNote(request: NoteRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<NoteRequest, PersonResponse>(PATH_PERSON_NOTE, request, idToken)
+    }
+
+    override suspend fun deleteNote(request: DeleteNoteRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<DeleteNoteRequest, PersonResponse>(PATH_PERSON_NOTE_DELETE, request, idToken)
+    }
+
+    override suspend fun addRelative(request: AddRelativeRequest): Result<AddRelativeResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<AddRelativeRequest, AddRelativeResponse>(PATH_PERSON_RELATIVE, request, idToken)
+    }
+
+    override suspend fun deleteIndividual(request: DeleteIndividualRequest): Result<DeleteIndividualResponse> =
+        session.withIdToken { idToken ->
+            NetworkClient.postJson<DeleteIndividualRequest, DeleteIndividualResponse>(PATH_PERSON_DELETE, request, idToken)
+        }
+
+    override suspend fun addMedia(individual: Int, name: String, title: String, bytes: ByteArray): Result<PersonResponse> =
+        session.withIdToken { idToken ->
+            val parameters = mapOf(MEDIA_INDIVIDUAL_PARAMETER to "$individual", MEDIA_NAME_PARAMETER to name, MEDIA_TITLE_PARAMETER to title)
+            NetworkClient.postBytes<PersonResponse>(PATH_PERSON_MEDIA, parameters, bytes, contentTypeOf(name), idToken)
+        }
+
+    override suspend fun changeMedia(request: ChangeMediaRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<ChangeMediaRequest, PersonResponse>(PATH_PERSON_MEDIA_CHANGE, request, idToken)
+    }
+
+    override suspend fun deleteMedia(request: DeleteMediaRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<DeleteMediaRequest, PersonResponse>(PATH_PERSON_MEDIA_DELETE, request, idToken)
+    }
+
+    override suspend fun setArrow(request: MediaArrowRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<MediaArrowRequest, PersonResponse>(PATH_PERSON_MEDIA_ARROW, request, idToken)
+    }
+
+    override suspend fun linkMediaPerson(request: MediaPersonRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<MediaPersonRequest, PersonResponse>(PATH_PERSON_MEDIA_PERSON, request, idToken)
+    }
+
+    override suspend fun exportGedcom(): Result<ExportedFile> = session.withIdToken { idToken ->
+        NetworkClient.getTextFile(PATH_EXPORT, idToken).map { (name, text) -> ExportedFile(name ?: "aitona.ged", text) }
+    }
+
+    // Opened in the browser, which can't send the token: needs a signed link (step 4 of the plan)
+
+    override suspend fun mediaLink(sha256: String): Result<String> = session.withIdToken { idToken ->
+        NetworkClient.postJson<MediaLinkRequest, MediaLinkResponse>(PATH_MEDIA_LINK, MediaLinkRequest(sha256), idToken).map { it.url }
+    }
+}
