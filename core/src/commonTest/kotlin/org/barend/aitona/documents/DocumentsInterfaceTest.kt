@@ -82,4 +82,54 @@ class DocumentsInterfaceTest {
         assertEquals("application/pdf", documentContentType("a.PDF"))
         assertEquals("application/octet-stream", documentContentType("noextension"))
     }
+
+    @Test
+    fun aTranslationGivesOnlyTitlesAndDescriptions() {
+        val index = DocumentsIndex(
+            folders = listOf(
+                DocumentFolder("newsletters", "Newsletters", "From the family", documents = listOf(
+                    DocumentEntry("2026-11.pdf", "Newsletter November", "2026-11-15", language = "nl"),
+                    DocumentEntry("2026-10.pdf", "Newsletter October", "2026-10-15"),
+                )),
+                DocumentFolder("graves", "Graves", folders = listOf(DocumentFolder("bach", "Bach"))),
+            ),
+            documents = listOf(DocumentEntry("about.pdf", "About")),
+        )
+        val translation = DocumentsIndex(
+            folders = listOf(
+                DocumentFolder("newsletters", "Nieuwsbrieven", documents = listOf(
+                    DocumentEntry("2026-11.pdf", "Nieuwsbrief november", "1900-01-01", "Over de reünie", language = "de"),
+                    DocumentEntry("only-here.pdf", "Alleen hier"),
+                )),
+                DocumentFolder("graves", "", folders = listOf(DocumentFolder("bach", "Bach (graven)"))),
+                DocumentFolder("only-here", "Alleen hier"),
+            ),
+            documents = listOf(DocumentEntry("about.pdf", "Over")),
+        )
+        val translated = translatedIndex(index, translation)
+        val newsletters = translated.folders[0]
+        assertEquals("Nieuwsbrieven", newsletters.title)
+        assertEquals("From the family", newsletters.description)
+        assertEquals(
+            listOf(
+                DocumentEntry("2026-11.pdf", "Nieuwsbrief november", "2026-11-15", "Over de reünie", language = "nl"),
+                DocumentEntry("2026-10.pdf", "Newsletter October", "2026-10-15"),
+            ),
+            newsletters.documents,
+        )
+        assertEquals("Graves", translated.folders[1].title)
+        assertEquals("Bach (graven)", translated.folders[1].folders.single().title)
+        assertEquals(listOf("newsletters", "graves"), translated.folders.map { it.folder })
+        assertEquals("Over", translated.documents.single().title)
+    }
+
+    @Test
+    fun aLanguageIsTwoOrThreeLetters() {
+        assertEquals("documents/index-nl.json", documentsIndexKey("nl"))
+        assertEquals("documents/index-fry.json", documentsIndexKey("fry"))
+        assertNull(documentsIndexKey(""))
+        assertNull(documentsIndexKey("NL"))
+        assertNull(documentsIndexKey("../x"))
+        assertNull(documentsIndexKey("nl-BE"))
+    }
 }

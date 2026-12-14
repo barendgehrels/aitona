@@ -9,6 +9,7 @@ import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.importer.GedcomImporter
 import org.barend.aitona.importer.SqlExport
 import org.barend.aitona.testing.fakeD1
+import org.barend.aitona.testing.historyRows
 import org.barend.aitona.tree.TreeChild
 import org.barend.aitona.tree.TreeEvent
 import org.barend.aitona.tree.TreeFamily
@@ -85,6 +86,23 @@ class RelativesTest {
         assertEquals(null, mother.added.birth)
         assertEquals("1901", mother.added.death?.date)
         assertEquals(listOf("Maggie"), listOf(mother.added.name))
+    }
+
+    @Test
+    fun theHistoryHasTheNewRecords() = GlobalScope.promise {
+        val db = database()
+        addRelative(db, AddRelativeRequest(4, RelativeKind.FATHER, given = "Nick", birthDate = "1850"), changed, userId = 3)
+        addRelative(db, AddRelativeRequest(4, RelativeKind.MOTHER, given = "Maggie"), changed, userId = 3)
+        assertEquals(
+            listOf(
+                "3 insert gc_INDI 5 father of 4",
+                "3 insert gc_FAM 2 null",
+                "3 insert gc_EVEN 1 code, date",
+                "3 insert gc_INDI 6 mother of 4",
+                "3 update gc_FAM 2 members",
+            ),
+            historyRows(db),
+        )
     }
 
     @Test

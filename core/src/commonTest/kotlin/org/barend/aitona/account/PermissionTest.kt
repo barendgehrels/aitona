@@ -5,6 +5,7 @@ import org.barend.aitona.account.Permission.MANAGE_USERS
 import org.barend.aitona.account.Permission.UPLOAD_MEDIA
 import org.barend.aitona.account.Permission.VIEW
 import org.barend.aitona.account.Permission.VIEW_MEDIA
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,6 +13,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PermissionTest {
+    @Test
+    fun aPermissionOfALaterServiceIsSkipped() {
+        val me = Json.decodeFromString<MeResponse>("""{"email":"john@example.com","name":"John","permissions":["VIEW","FUTURE"]}""")
+        assertEquals(setOf(VIEW), me.permissions)
+        assertEquals(me, Json.decodeFromString<MeResponse>(Json.encodeToString(me)))
+    }
+
     @Test
     fun everyUserMayView() = assertEquals(setOf(VIEW, VIEW_MEDIA), permissionsOf(false, false, false))
 
@@ -45,11 +53,12 @@ class PermissionTest {
     fun passwordRules() {
         assertEquals(PasswordProblem.TOO_SHORT, passwordProblem("kort1234!"))
         assertEquals(PasswordProblem.TOO_LONG, passwordProblem("x".repeat(PASSWORD_MAX_LENGTH + 1)))
-        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("Wachtwoord123"))
-        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("qwerty uiop"))
+        val common = setOf("wachtwoord", "qwertyuiop", "password", "qwerty", "welkom", "nopassword", "hellohello", "1234567890")
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("Wachtwoord123", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("qwerty uiop", common = common))
         assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("ababababab"))
-        val personal = listOf("john.johnson@example.com", "John Johnson", "Stamboom Bach")
-        assertEquals(PasswordProblem.PERSONAL, passwordProblem("Stamboom Bach2026!", personal))
+        val personal = listOf("john.johnson@example.com", "John Johnson", "Bach Family Tree")
+        assertEquals(PasswordProblem.PERSONAL, passwordProblem("Bach Family Tree2026!", personal))
         assertEquals(PasswordProblem.PERSONAL, passwordProblem("JohnJohnson12", personal))
         assertEquals(PasswordProblem.PERSONAL, passwordProblem("john.johnson@example.com", personal))
         assertEquals(PasswordProblem.PERSONAL, passwordProblem("john.johnson1", personal))
@@ -57,5 +66,19 @@ class PermissionTest {
         assertNull(passwordProblem("grandpa charles came from dover", personal))
         assertNull(passwordProblem("John Johnson lives in Dover", personal))
         assertNull(passwordProblem("8302957164"))
+        // With what people add at the end
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("Password123!", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("qwerty12345", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("Welkom2026!!", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("NoPassword", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("hello hello", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("1234567890!", common = common))
+        // At the start too, and spelled with digits and symbols
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("2026welkom!", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("P@ssw0rd123", common = common))
+        assertEquals(PasswordProblem.TOO_COMMON, passwordProblem("!!W@chtw00rd", common = common))
+        assertNull(passwordProblem("Password123!"))   // without the list (the apps): the service decides
+        assertNull(passwordProblem("Summertime in Dover", common = common))
+        assertNull(passwordProblem("sdf7asdf6asdg8df", common = common))
     }
 }

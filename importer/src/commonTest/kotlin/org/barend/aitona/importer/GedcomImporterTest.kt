@@ -3,6 +3,7 @@ package org.barend.aitona.importer
 import org.barend.aitona.importer.Schema as S
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -227,5 +228,18 @@ class GedcomImporterTest {
         assertTrue(names.size > 1)
         assertTrue(names.all { it.encodeToByteArray().size <= 10_000 })
         assertEquals(2000, names.sumOf { s -> s.split("), (").size })
+    }
+
+    @Test
+    fun aLargeRecordOnlyWhereAllowed() {
+        val gedcom = "0 HEAD\n0 @I1@ INDI\n1 NAME John /Johnson/\n1 OBJE @O1@\n0 @O1@ OBJE\n1 FILE photo.jpg\n1 FORM jpg\n0 TRLR"
+        val photo = ByteArray(60_000) { it.toByte() }
+        val db = GedcomImporter(ImportOptions(loadObject = { photo })).import(gedcom).database
+        assertFailsWith<IllegalArgumentException> { SqlExport.inserts(db) }
+        val large = mutableListOf<SqlExport.LargeValue>()
+        val objects = SqlExport.inserts(db, largeValues = large).filter { it.startsWith("INSERT INTO gc_OBJE ") }
+        assertTrue(objects.single().length < 1000)
+        assertEquals(listOf(S.OBJE.name to "object_data"), large.map { it.table.name to it.column })
+        assertEquals(photo.toList(), large.single().value.toList())
     }
 }

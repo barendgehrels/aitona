@@ -1,0 +1,12 @@
+# The headers of the web apps (the Viewer at /, the Studio at /studio/), which Cloudflare serves
+# as static assets, without the worker. scripts/deploy.sh copies this file to the site as
+# _headers. No page may show the apps in a frame (clickjacking), and no page they open learns
+# their address.
+#
+# Not yet: a script-src limited to 'self' 'wasm-unsafe-eval', which needs a check in the
+# browsers first that Compose and skiko need nothing more.
+/*
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff

@@ -7,6 +7,8 @@ import org.barend.aitona.foundation.ERROR_CODE_NO_ACCESS
 import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.decodeBody
 import org.barend.aitona.foundation.jsonResponse
+import org.barend.aitona.foundation.afterResponse
+import org.barend.aitona.foundation.ipLimitKey
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.requireWithinIpLimit
 import org.barend.aitona.foundation.requireWithinLimit
@@ -24,7 +26,11 @@ fun loginOutcome(user: User?, passwordMatches: Boolean): LoginOutcome = when {
     else -> LoginOutcome.OK
 }
 
-/** POST /login: every failure takes about the same time (verifyPassword). */
+/**
+ * POST /login: every failure takes about the same time (verifyPassword; a wrong password is
+ * counted after the answer). Per address at most LOGIN_LIMITER's rate, and after
+ * FREE_LOGIN_FAILURES wrong passwords from one network a lock of that network that doubles.
+ */
 suspend fun handleLogin(call: Call): Response {
     requireWithinIpLimit(call, call.env.LOGIN_LIMITER, "LOGIN_LIMITER")
     val body = call.decodeBody<LoginRequest>()
@@ -34,12 +40,21 @@ suspend fun handleLogin(call: Call): Response {
     requireWithinLimit(call.env.LOGIN_LIMITER, "LOGIN_LIMITER", "email:$email")
 
     val db = requireDb(call.env)
+    val network = ipLimitKey(call.clientIp)
     val user = findUserByEmail(db, email)
     val check = verifyPassword(call.env, user, body.password)
-    val outcome = loginOutcome(user, check.matches)
-    if (outcome == LoginOutcome.WRONG || user == null) {
+    // Locked after too many wrong passwords from this network: refused like a wrong one, even with
+    // the right one (checked all the same, for the time it takes). Only this network: the member
+    // logs in from their own. A new password by email ends the lock.
+    if (isLoginLocked(db, user?.id ?: 0, network)) {
         throw ServiceException(ERROR_CODE_LOGIN, "Wrong email address or password", 400)
     }
+    val outcome = loginOutcome(user, check.matches)
+    if (outcome == LoginOutcome.WRONG || user == null) {
+        if (user?.passwordHash != null) call.afterResponse("Counting a wrong password") { countLoginFailure(db, user.id, network) }
+        throw ServiceException(ERROR_CODE_LOGIN, "Wrong email address or password", 400)
+    }
+    clearLoginFailures(db, user.id, network)
     if (outcome == LoginOutcome.BLOCKED) {
         console.warn("Login refused: ${user.status}")
         throw ServiceException(ERROR_CODE_NO_ACCESS, "No access", 403)

@@ -11,6 +11,7 @@ import org.barend.aitona.importer.GedcomImporter
 import org.barend.aitona.importer.PersonQuery
 import org.barend.aitona.importer.SqlExport
 import org.barend.aitona.testing.fakeD1
+import org.barend.aitona.testing.historyRows
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -159,6 +160,33 @@ class MediaTest {
     }
 
     @Test
+    fun theHistoryOfLinksAndArrows() = GlobalScope.promise {
+        val db = database()
+        val history = History(4, changed)
+        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", changed, userId = 4)
+        val opa = person(db, 3).media.single().id
+        linkMediaPerson(db, MediaPersonRequest(3, opa, 1), changed, userId = 4)
+        setArrow(db, MediaArrowRequest(3, opa, 1, 0.5, 0.5), history)
+        setArrow(db, MediaArrowRequest(3, opa, 1, 0.6, 0.5), history)
+        setArrow(db, MediaArrowRequest(3, opa, 1), history)
+        setArrow(db, MediaArrowRequest(3, opa, 1), history) // no arrow to remove: nothing to say
+        linkMediaPerson(db, MediaPersonRequest(3, opa, 1, remove = true), changed, userId = 4)
+        deleteMedia(db, DeleteMediaRequest(3, opa), changed, userId = 4)
+        assertEquals(
+            listOf(
+                "4 insert gc_OBJE $opa file, title, link to individual 3",
+                "4 insert gc_OBJE $opa link to individual 1",
+                "4 insert gc_OBJE $opa arrow to individual 1",
+                "4 update gc_OBJE $opa arrow to individual 1",
+                "4 delete gc_OBJE $opa arrow to individual 1",
+                "4 delete gc_OBJE $opa link to individual 1",
+                "4 delete gc_OBJE $opa link to individual 3",
+            ),
+            historyRows(db),
+        )
+    }
+
+    @Test
     fun arrowsRefused() = GlobalScope.promise {
         val db = database()
         val wedding = person(db, 1).media.single()
@@ -168,5 +196,35 @@ class MediaTest {
         assertEquals(409, status { setArrow(db, MediaArrowRequest(1, wedding.id, 3, 0.5, 0.5)) })
         assertEquals(409, status { linkMediaPerson(db, MediaPersonRequest(3, wedding.id, 1), changed) })
         assertEquals(404, status { linkMediaPerson(db, MediaPersonRequest(1, wedding.id, 99), changed) })
+    }
+
+    @Test
+    fun portraits() = GlobalScope.promise {
+        val db = database()
+        addMedia(db, 1, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", changed)
+        val (wedding, opa) = person(db, 1).media
+        assertFalse(wedding.portrait)
+
+        // The wedding photo, cropped to John; Mary's link to it is not her portrait
+        val john = Crop(0.5, 0.1, 0.3, 0.4)
+        setPortrait(db, MediaPortraitRequest(1, wedding.id, crop = john), changed)
+        assertEquals(listOf(true to john, false to null), person(db, 1).media.map { it.portrait to it.crop })
+        assertFalse(person(db, 2).media.single().portrait)
+
+        // Another one: at most one portrait
+        setPortrait(db, MediaPortraitRequest(1, opa.id), changed)
+        assertEquals(listOf(false to null, true to null), person(db, 1).media.map { it.portrait to it.crop })
+
+        // No longer
+        setPortrait(db, MediaPortraitRequest(1, opa.id, portrait = false), changed)
+        assertFalse(person(db, 1).media.any { it.portrait })
+    }
+
+    @Test
+    fun portraitsRefused() = GlobalScope.promise {
+        val db = database()
+        val wedding = person(db, 1).media.single()
+        assertEquals(400, status { setPortrait(db, MediaPortraitRequest(1, wedding.id, crop = Crop(0.8, 0.0, 0.3, 0.5)), changed) })
+        assertEquals(409, status { setPortrait(db, MediaPortraitRequest(3, wedding.id), changed) })
     }
 }

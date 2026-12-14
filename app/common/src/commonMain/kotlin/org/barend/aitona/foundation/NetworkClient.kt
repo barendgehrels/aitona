@@ -81,6 +81,20 @@ object NetworkClient {
         Result.failure(e)
     }
 
+    /** GET [path] and decode the answer as [Res] */
+    suspend inline fun <reified Res> getJson(path: String, idToken: String? = null): Result<Res> = try {
+        val response = client.get("${Configuration.csUrl}/$path") {
+            if (idToken != null) bearerAuth(idToken)
+        }
+        if (response.status.isSuccess()) Result.success(response.body<Res>())
+        else Result.failure(apiException(response))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("Get $path failed: ${e.message}")
+        Result.failure(e)
+    }
+
     /** GET [path] as bytes: an image or another file */
     suspend fun getBytes(path: String, idToken: String? = null): Result<ByteArray> = try {
         val response = client.get("${Configuration.csUrl}/$path") {
@@ -116,9 +130,15 @@ object NetworkClient {
     /** The full URL of [path], to open outside the app (in a browser) */
     fun url(path: String): String = "${Configuration.csUrl}/$path"
 
-    suspend fun apiException(response: HttpResponse): ApiException {
-        val text = response.bodyAsText()
-        val body = runCatching { json.decodeFromString<ErrorBody>(text) }.getOrNull()
-        return ApiException(body?.code ?: ERROR_CODE_GENERAL, body?.errorMessage ?: text, response.status.value, body?.detail)
-    }
+    suspend fun apiException(response: HttpResponse): ApiException =
+        apiExceptionOf(response.status.value, response.status.description, response.bodyAsText())
+}
+
+/**
+ * The failure of an answer with [status]: the service's ErrorBody, or for anything else (an HTML
+ * error page of Cloudflare, say) the [description] of the status, not the whole page.
+ */
+fun apiExceptionOf(status: Int, description: String, text: String): ApiException {
+    val body = runCatching { NetworkClient.json.decodeFromString<ErrorBody>(text) }.getOrNull()
+    return ApiException(body?.code ?: ERROR_CODE_GENERAL, body?.errorMessage ?: description, status, body?.detail)
 }

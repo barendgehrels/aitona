@@ -38,18 +38,21 @@ private class ResendEmail(
 @Serializable
 private class ResendError(val name: String = "")
 
-/** Locally (PUBLIC_URL on localhost) without RESEND_API_KEY, the email goes to the log instead. */
-fun isLocal(publicUrl: String): Boolean =
-    publicUrl.startsWith("http://localhost:") || publicUrl.startsWith("http://127.0.0.1:")
+/** Locally (WORKER_URL on localhost) without RESEND_API_KEY, the email goes to the log instead. */
+fun isLocal(workerUrl: String): Boolean =
+    workerUrl.startsWith("http://localhost:") || workerUrl.startsWith("http://127.0.0.1:")
+
+/** Who can make the service send an email: anyone (a reset), or only an administrator (an invite) */
+enum class MailKind { RESET, INVITE }
 
 /**
- * Sends [mail]; a failure is SEND_MAIL. All emails of the service together are limited
- * (MAIL_LIMITER, one key), so nobody can use up the Resend quota, whatever the route.
+ * Sends [mail]; a failure is SEND_MAIL. The emails are limited (MAIL_LIMITER) per [kind]: so
+ * nobody can use up the Resend quota, and a flood of resets doesn't stop the invites.
  */
-suspend fun sendMail(env: Env, publicUrl: String, mail: Mail) {
-    requireWithinLimit(env.MAIL_LIMITER, "MAIL_LIMITER", "mail")
+suspend fun sendMail(env: Env, workerUrl: String, mail: Mail, kind: MailKind) {
+    requireWithinLimit(env.MAIL_LIMITER, "MAIL_LIMITER", "mail:${kind.name.lowercase()}")
     val key = env.RESEND_API_KEY?.takeIf { it.isNotBlank() }
-    if (key == null && isLocal(publicUrl)) {
+    if (key == null && isLocal(workerUrl)) {
         console.log("Email to ${mail.to}: ${mail.subject}\n${mail.text}")
         return
     }

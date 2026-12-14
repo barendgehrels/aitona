@@ -20,9 +20,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -34,6 +36,7 @@ import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_cancel
 import org.barend.aitona.resources.button_change
 import org.barend.aitona.resources.button_forgot_password
+import org.barend.aitona.resources.button_invite_administrator
 import org.barend.aitona.resources.button_log_in
 import org.barend.aitona.resources.label_current_password
 import org.barend.aitona.resources.label_email
@@ -41,6 +44,7 @@ import org.barend.aitona.resources.label_new_password
 import org.barend.aitona.resources.label_password
 import org.barend.aitona.resources.login_intro
 import org.barend.aitona.resources.login_no_account
+import org.barend.aitona.resources.login_no_administrator
 import org.barend.aitona.resources.menu_change_password
 import org.barend.aitona.resources.menu_log_out
 import org.barend.aitona.resources.settings_account
@@ -48,6 +52,7 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun LoginContent(appTitle: String, uiState: AccountUiState, onAction: (AccountAction) -> Unit, modifier: Modifier = Modifier) {
+    LaunchedEffect(Unit) { onAction(AccountAction.CheckAdministrator) }
     Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp),
@@ -81,6 +86,13 @@ fun LoginContent(appTitle: String, uiState: AccountUiState, onAction: (AccountAc
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (uiState.canInviteAdministrator) {
+                val language = Locale.current.language
+                Text(stringResource(Res.string.login_no_administrator), style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { onAction(AccountAction.InviteAdministrator(language)) }, enabled = !uiState.isBusy) {
+                    Text(stringResource(Res.string.button_invite_administrator))
+                }
+            }
         }
     }
 }

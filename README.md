@@ -15,7 +15,7 @@ town in Catalonia, with two uneven towers. The program's own database tables are
 
 | Module | What |
 |---|---|
-| `app/common` | shared by both apps: the foundation (network, messages), the tree view and the details of the selected person |
+| `app/common` | shared by both apps: the foundation (network, messages), the tree view, the details of the selected person, and the charts |
 | `app/viewer/shared` | the viewer app (Compose Multiplatform), a library; iOS framework "Shared" |
 | `app/viewer/androidApp`, `iosApp`, `desktopApp`, `webApp` | the viewer's entry points per platform |
 | `app/studio/shared` | the studio app (Compose Multiplatform, desktop and web) |
@@ -24,6 +24,24 @@ town in Catalonia, with two uneven towers. The program's own database tables are
 | `importer` | the GEDCOM importer: pure Kotlin, for the JVM and JS (the service) |
 | `cli` | command-line tool: GEDCOM to SQLite, uploading media files to the service, and the schema as D1 migrations |
 | `service` | the Kotlin/JS Cloudflare Worker, with one family tree in its D1 database |
+
+**Charts:** a destination of both apps, with tabs. The fan shows the descendants of the
+individual selected in the tree: five generations, one per ring, what fits; the children
+beyond the outer ring as +N. A tap puts someone in the middle (and selects them in the tree),
+a tap on the middle goes to a parent. Zoom with the buttons or by pinching.
+
+The ancestors tab (pedigree chart) shows the ancestors of the selected individual, up to eight
+generations: the father's side left, the mother's right, the four grandparents' quarters in
+their own colors. Each ancestor gets the angle their name needs, written along the arc; someone
+without known parents may have it outwards, into the empty rings. Who appears more than once
+(a pedigree collapse) is marked, with a note above the chart. A tap on the middle goes to a child.
+
+The chart tab shows the selected individual at the top and their descendants below, a
+generation per row (5, or 2 to 6): each card is someone with all their partners, each with
+their portrait (see "Media files") and a caption, and the children of a marriage hang from that
+partner's photo. Children without partner, children or portrait share one text card. A tap puts
+someone at the top, a tap on the top goes to a parent; the wheel scrolls, with Ctrl or Cmd it
+zooms.
 
 The importer is ported from `ga_import.pas`; its schema (`Schema.kt`) is the old MS Access
 schema, reconstructed from what the importer writes.
@@ -88,15 +106,19 @@ cd service
 npx wrangler d1 migrations apply aitona --local
 npx wrangler dev
 ```
-Import a GEDCOM file (it replaces all data; `mark` sets `mark_tag`):
+The data comes in through an administrator (see "Accounts" for the first one): "Import GEDCOM" in
+the Studio's settings, or `data/sample/import_all.sh <email>` for the Bach sample, or by hand (it
+replaces all data; `mark` sets `mark_tag`). Replacing is only allowed into an empty database, or
+while the var `ALLOW_REPLACING_IMPORT` is `"true"` (`GET /import` tells which); otherwise only
+additions are accepted:
 ```
-curl -X POST -H "Authorization: Bearer <IMPORT_TOKEN>" --data-binary @data/sample/bach.ged \
+curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" --data-binary @data/sample/bach.ged \
   "http://localhost:8787/import?mark=bach"
 ```
 Add an additions file (see above) to the data instead: `?mode=add&mark=<tag>`.
 The index of the whole tree, for the tree view, for a logged-in user (`<ACCESS_TOKEN>`: the
-`idToken` of `/login`, below), or for anyone when the var `TREE_PUBLIC` is `"true"` (only for public
-data, such as the Bach sample):
+`idToken` of `/login`, below), or for anyone when the var `VIEWER_PUBLIC` is `"true"` (only for
+public data, such as a showcase):
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" http://localhost:8787/tree
 ```
@@ -109,9 +131,20 @@ GEDCOM"; offline from a database: `gedcom-import --export <database.sqlite> <out
 ```
 curl -H "Authorization: Bearer <ACCESS_TOKEN>" -o tree.ged http://localhost:8787/export
 ```
+The export is read by [Gramps](https://gramps-project.org) (checked with a tree of a few thousand
+individuals): names, events, families, sources with their citations, notes and addresses come
+over. Notes and images with sources are written as records, as GEDCOM 5.5.1 wants them. Gramps
+reports what it skips: the media files it can't find (they are not in the GEDCOM file), the
+portrait crop (`_CROP`, Aitona's own), `TYPE` and `DATE` under `IDNO`, and coordinates under an
+address (`MAP`, not GEDCOM). It also reports the free-form lines of an address that has its parts
+too (street, postcode, city); it uses the parts, so nothing is lost there.
 All names of one individual, in their new order (the first is the main name), for a user with
 EDIT: a name with an `id` keeps its row and sources, one without is added, one left out is
-removed (with its sources). The answer is the individual as `/person` gives it:
+removed (with its sources). An underscore joins the words of one name (`Mary_Ann`, `van_Beethoven`):
+the apps show a space. `type` is GEDCOM's `NAME.TYPE` (`birth`, `aka`, `maiden`, …, or one's own).
+Optional `refns` are the user references (GEDCOM `REFN` with its `TYPE`) the same way: all of
+them, `{"id":31,"value":"B205","type":"ken1970"}`; without `refns` they stay as they are.
+The answer is the individual as `/person` gives it:
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
   -d '{"individual":12,"names":[{"id":40,"given":"John","surname":"Johnson"},{"given":"Jonathan","surname":"Johnson","suffix":"Sr"}]}' \
@@ -125,15 +158,19 @@ curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: applica
   -d '{"individual":12,"event":{"code":"OCCU","attribute":"Organist","date":"ABT 1850","place":"Arnstadt"}}' \
   http://localhost:8787/person/event
 ```
-One note, for a user with EDIT: a new one (without `id`; with `family` for a note of a family), or
-a change of one; `/person/note/delete` with `{"individual":12,"note":56}` deletes one (with its
-sources). A note that is used elsewhere too (a GEDCOM NOTE record) changes there as well, and is
+One note, for a user with EDIT: a new one (without `id`; with `family`, `name` or `event` for a
+note of a family, a name or an event), or a change of one; `/person/note/delete` with
+`{"individual":12,"note":56}` deletes one (with its sources), and `/person/note/move` with `"up"`
+changes its place among the notes of its owner. A note that is used elsewhere too (a GEDCOM NOTE record) changes there as well, and is
 only unlinked when deleted:
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
   -d '{"individual":12,"note":{"text":"Organist in Arnstadt\nfrom 1703"}}' \
   http://localhost:8787/person/note
 ```
+Citations work the same way, with `/person/citation` (a source of `POST /sources`, a page and a
+quality; for the individual, or one of their names, events or notes), `/person/citation/delete`
+and `/person/citation/move`.
 A new individual as a relative (`FATHER`, `MOTHER`, `PARTNER`, `CHILD`, `SIBLING`), for a user with
 EDIT. A parent or sibling goes in the family in which the individual is a natural child (a new one
 when there is none; a second father or mother is refused), a partner in the given `family` (one
@@ -159,21 +196,43 @@ curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: applica
 Users by invite only; the worker keeps the accounts itself (password hashes in D1, its own
 tokens) and sends the emails through Resend. The design is in
 [docs/ACCOUNTS-PLAN.md](docs/ACCOUNTS-PLAN.md). Locally, without `RESEND_API_KEY`, the emails
-go to `wrangler dev`'s log, with their links (only with a localhost `PUBLIC_URL`). The account
+go to `wrangler dev`'s log, with their links (only with a localhost `WORKER_URL`). The account
 calls take JSON only (`Content-Type: application/json`); `<ACCESS_TOKEN>` is the `idToken` of
-`/login`. If the email of the first administrator failed, or its link expired, the same call
-sends it again, as long as no administrator has logged in. The first administrator, with the IMPORT_TOKEN
-(only while there is no administrator), gets the email with a link to choose a password:
+`/login`.
+
+The first administrator is the address of the var `FIRST_ADMIN_EMAIL`. While there is no active
+administrator (a new tree, or every one blocked), the login screen of the apps offers "Send the
+invite to the administrator": the email with a link to choose a password goes to that address,
+never to one a visitor typed. Clicking it again sends it again. By hand:
 ```
-curl -X POST -H "Authorization: Bearer <IMPORT_TOKEN>" -H "Content-Type: application/json" \
-  -d '{"email":"<address>","name":"<name>","isAdmin":true}' http://localhost:8787/users/invite
+curl -X POST -H "Content-Type: application/json" -d '{}' http://localhost:8787/first_admin/invite
 curl -X POST -H "Content-Type: application/json" \
   -d '{"email":"<address>","password":"<password>"}' http://localhost:8787/login
 ```
 After that, the administrator invites others (`POST /users/invite` with their own access token),
-and manages them (`GET /users`, `POST /users/update`, `POST /users/resend`). The other account
+and manages them (`GET /users`, `POST /users/update`, `POST /users/resend`,
+`POST /users/delete`), most easily in the Studio's settings. The other account
 calls: `/refresh_token`, `/logout`, `/password_reset`, `/change_password` and `/me`; the
 links in the emails open `/invite` and `/password`.
+
+### Texts
+
+The texts of the emails and of the password pages are not in the code but in R2, one JSON file
+per language: `texts/en.json`, `texts/nl.json`, and so on, keys to texts with placeholders such
+as `{site}` and `{name}`. Standard ones are in [service/texts](service/texts); change them as
+you like, or add a language by copying `en.json`. A missing key in a language falls back to
+English; without `texts/en.json` no email is sent (the log says so). An invite takes a
+`language` (`"nl"`, …), stored with the user, so their emails and pages are in that language;
+the pages take it from the link (`?lang=nl`), else from the browser. The files go in R2, at the
+top of the bucket, `<bucket>/texts/`, not under `documents/` (that is for the Documents page).
+`scripts/deploy.sh` puts all of `service/texts` there at each deploy, over what is there, and
+`data/sample/import_all.sh` does it locally. A worker reads them again within 5 minutes, so to
+change only a text, put that file yourself, from `service/`:
+```
+npx wrangler r2 object put aitona-media/texts/en.json --file texts/en.json --local
+npx wrangler r2 object put <bucket>/texts/nl.json --file texts/nl.json --remote --env <tree>
+```
+
 ## Media files
 
 Photos and documents (the OBJE files of the GEDCOM file) are in R2, in a private bucket that
@@ -181,10 +240,11 @@ only the worker reads; D1 has one row per file (`ai_media`), by its path as the 
 writes it, so an import keeps them. An image also gets a display copy (WebP, at most 1024 px),
 made once by the Cloudflare Images binding. `wrangler dev` simulates both locally.
 
-Upload the media files of a GEDCOM file (only new or changed ones; the token is not an option, so
-it stays out of the shell history):
+Upload the media files of a GEDCOM file with the CLI (only new or changed ones). "Upload media"
+in the Studio's settings gives an upload token, valid for 6 hours and only while its user may
+upload media; it is not an option, so it stays out of the shell history:
 ```
-export AITONA_IMPORT_TOKEN=<IMPORT_TOKEN>
+export AITONA_UPLOAD_TOKEN=<upload token>
 cli/build/install/gedcom-import/bin/gedcom-import --upload-media http://localhost:8787 \
   [--media-dir <directory>] family.ged
 ```
@@ -196,6 +256,17 @@ individual as `/person` gives it:
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: image/jpeg" \
   --data-binary @opa.jpg "http://localhost:8787/person/media?individual=12&name=opa.jpg&title=Opa%20in%201920"
 ```
+An image can be the individual's portrait (for the charts and the heading of their details): in
+the Studio's image viewer, "Use as portrait", with a 3:4 crop that starts around their arrow. One
+per individual; `crop` is relative to the image (0..1, as the arrows), or left out for the whole
+image. In GEDCOM it is `_PRIM Y` under the individual's `OBJE` link, with `_CROP` (`LEFT`, `TOP`,
+`WIDTH`, `HEIGHT`, in percent), so an export and import keep it:
+```
+curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"individual":12,"media":7,"crop":{"x":0.4,"y":0.1,"w":0.2,"h":0.35}}' http://localhost:8787/person/media/portrait
+```
+`"portrait":false` makes it no longer the portrait.
+
 Another title with `/person/media/change` (`{"individual":12,"media":7,"title":"..."}`), and
 `/person/media/delete` (`{"individual":12,"media":7}`) removes it from the individual, for a user
 with EDIT. The stored file stays.
@@ -203,6 +274,47 @@ with EDIT. The stored file stays.
 A file is looked for as written, relative to the GEDCOM file, and in `--media-dir` by its path or
 by its name only (for old paths such as `C:\Photos\opa.jpg`). Files that are not found are
 listed. For the deployed service, first `npx wrangler r2 bucket create aitona-media`.
+
+## Where a record is used
+
+Individuals, names, events and notes have a column `use_in`: the outputs they are checked for,
+such as `fan`, `ancestors` and `family` (the charts), with a `-` before one to leave the record
+out of it. The words are open, so a later output (a report, the tree) gets a word of its own.
+In GEDCOM it is the custom tag `_USE` under the record, so an export and import keep it:
+```
+0 @I1@ INDI
+1 NAME Johann Sebastian /Bach/
+1 NAME J.S. /Bach/
+2 _USE fan, family
+1 _USE -ancestors
+```
+- A chart shows the name checked for it, else the main name; a chart shows one name per
+  individual.
+- An individual with `-family` is left out of the family chart (unless they are at its top); the
+  children of a left-out partner hang from the other parent.
+- In the Studio's name editor: per name "The name in the charts", per individual "In the charts".
+- For events and notes it is stored, imported, exported and accepted by `/person/events` and
+  `/person/notes` (`"useIn":"-family"`), to mark for example the doubtful one of two dates; the
+  charts don't use it yet.
+
+The column comes with migration `0004_use_in.sql`.
+
+## Edit history
+
+Every change through the service adds rows to `ai_edit_history`, in the same transaction as the
+change itself: who (`user_id`), when (`at`, UTC), what (`action`: `insert`, `update` or
+`delete`; `table_name` and `record_id`), and which fields (`detail`, such as `given, surname`).
+One row per changed record, so a saved individual with two changed names gives two rows. A link
+or an arrow is part of the image: `delete gc_OBJE 543 link to individual 324` (the image is no
+longer linked to them), `insert gc_OBJE 543 arrow to individual 324`. A GEDCOM import
+adds one row (`import`, with the mode, the mark and the counts) and leaves the records' own
+change dates (`gcCHAN`) as the file has them. The rows stay when their user is deleted:
+`user_id` is not a reference.
+```
+SELECT h.at, u.name, h.action, h.table_name, h.record_id, h.detail
+FROM ai_edit_history h LEFT JOIN ai_users u ON u.id = h.user_id ORDER BY h.id DESC LIMIT 20;
+```
+The table comes with migration `0005_edit_history.sql`.
 
 ## Documents
 
@@ -225,13 +337,22 @@ original of the media). Only files in the index can be opened.
 }
 ```
 A document in folder `graves/bach` is `documents/graves/bach/<file>` in R2. `folder` and `file`
-are plain names (no `/`), folders go at most 5 deep; `description` (of a folder or document)
-and `date` (YYYY-MM-DD) are optional. Upload the files and the index with wrangler, from
+are plain names (no `/`), folders go at most 5 deep; `description` (of a folder or document),
+`date` (YYYY-MM-DD) and `language` (of a document, such as `"nl"`) are optional. The app shows
+the language as a flag (English as the British one), or as its code when it has no flag for it.
+
+The titles and descriptions can be translated, as with `strings.xml`: `documents/index-nl.json`
+has the same folders and files, with Dutch titles and descriptions, and the app in Dutch shows
+those. What that file doesn't have stays as in `index.json`, the default (English); the folders,
+files, dates and languages are always those of `index.json`, so a new document goes in
+`index.json` first. A translation that is not valid JSON is skipped (with the reason in the
+log). See `data/sample/index-nl.json`. Upload the files and the index with wrangler, from
 `service/` (`--local` for `wrangler dev`, `--remote` for the deployed service); no deploy is
 needed:
 ```
 npx wrangler r2 object put aitona-media/documents/newsletters/2026-11.pdf --file 2026-11.pdf --local
 npx wrangler r2 object put aitona-media/documents/index.json --file index.json --local
+npx wrangler r2 object put aitona-media/documents/index-nl.json --file index-nl.json --local
 ```
 Without an index the page says there are no documents yet; an index that is not valid JSON
 gives an error (and the reason in the worker's log).
@@ -240,7 +361,8 @@ gives an error (and the reason in the worker's log).
 
 The migrations in `service/migrations` are generated from the importer's `Schema.kt`; after a
 change of the schema, regenerate them (a test fails until then). A migration that is applied never
-changes: new tables go in a new one (see `SqlExport.migrations`). The schema has autoincrement ids,
+changes: new tables and columns go in a new one (a column says in which, `Column.since`; see
+`SqlExport.migrations`). The schema has autoincrement ids,
 foreign keys with cascaded deletes and triggers, so a delete by hand leaves nothing broken (see
 [docs/SCHEMA.md](docs/SCHEMA.md)). The migrations before that are in `service/migrations_v1`,
 which wrangler doesn't apply.
@@ -254,29 +376,54 @@ cli/build/install/gedcom-import/bin/gedcom-import --migrations service/migration
 
 ## Deploying
 
-Each family tree has its own service and its own two web apps, as separate Workers that deploy
-independently: the service (with its D1 database and R2 bucket) and, with static files only, the
-Viewer and the Studio. The web apps call the service from another address, which the service allows
-through CORS.
+Each family tree is one Worker: the service (with its D1 database and R2 bucket), which also
+serves the tree's web apps as static files: the Viewer at `/`, the Studio at `/studio/`. The web
+apps call the service on their own address, so there is no CORS to configure; the native apps
+call the same address.
 
-1. The service: `service/wrangler.example.toml` → `service/wrangler.toml`; its first deploy is
-   described at the top of that file. Then `./gradlew :service:build` and, from `service`,
-   `npx wrangler deploy`.
-2. Each web app: `app/viewer/webApp/wrangler.example.toml` → `wrangler.toml` (likewise for
-   `app/studio/webApp`), with a name of its own. Build it with the service's address built in, and
-   deploy it:
-   ```
-   ./gradlew :app:viewer:webApp:wasmJsBrowserDistribution -Pcloud_service_url=https://<service-address>
-   cd app/viewer/webApp && npx wrangler deploy
-   ```
-   The same for the Studio, with `:app:studio:webApp` and `app/studio/webApp`. Without `-P`, the
-   address in `secret.properties` is built in: for a deploy, check that it isn't
-   `http://localhost:8787`.
-3. The web apps' addresses in `ALLOWED_ORIGIN` of `service/wrangler.toml` (comma-separated), and
-   `APP_URL` the Viewer's (linked from the invite and password pages); then deploy the service
-   again.
+Each tree is a wrangler environment in `service/wrangler.toml` (in `.gitignore`: names and
+addresses are per tree): `[env.<tree>]`, with the worker, its web apps (`[assets]`), vars, D1, R2
+and rate limits; its secrets with `--env <tree>`.
 
-The `wrangler.toml` files are in `.gitignore`: their names and addresses are per tree.
+The top level of `service/wrangler.toml` is local development. Start it from
+`service/wrangler.example.toml`, which has two trees as examples: `bach` (a showcase: a public
+Viewer, a Studio behind a login) and `family` (private, by invitation).
+
+A tree has one address: `WORKER_URL` in its `[env.<tree>.vars]`. The worker serves the service,
+the Viewer at `/` and the Studio at `/studio/` there. `scripts/deploy.sh` builds the web apps
+with that address, and the password pages link to its `/studio/` (`STUDIO_URL` only for a Studio
+elsewhere). It builds the Viewer to match `VIEWER_PUBLIC` too. Only the desktop and mobile apps
+of a tree take these from `secret.properties`, with the tree's name as prefix; the deploy stops
+when they differ from `wrangler.toml`. For example:
+```
+cloud_service_url=http://localhost:8787
+family.cloud_service_url=https://<family-address>
+```
+
+A deploy, from the root: `scripts/deploy.sh <tree>`. It builds the service and both web apps
+(the tree's address built in; it stops on one that isn't https), puts the web apps together in
+`service/build/site`, applies the new migrations to the tree's remote D1, puts the texts of
+`service/texts` in its R2 and deploys with `--env <tree>`. The first deploy of a tree is described at the top of
+`service/wrangler.example.toml`.
+
+## Showcase
+
+A public tree, such as the Bach sample: anyone views it in the Viewer, without login, and the
+Studio is as for any tree: an administrator, invites, and editing for users with permission. One
+switch, in the tree's `[env.<tree>.vars]`:
+
+- `VIEWER_PUBLIC = "true"`: anyone reads the tree, its media, its documents and its export.
+  Changing the data still needs a user with permission. Only for public data, and its own D1
+  and R2: never those of a family tree.
+
+`scripts/deploy.sh` builds the Viewer of such a tree with `-Pviewer_public=true`: it reads
+without a token, opens on the tree, and has no login or account (Settings has Reload and
+Export). The Studio ignores it. The data: `data/sample/import_all.sh <email>`, with the overrides
+at its top.
+
+Locally: `VIEWER_PUBLIC = "true"` in the top level of `service/wrangler.toml` (with public data
+only), and `-Pviewer_public=true` (or `viewer_public=true` in `secret.properties`) for the
+Viewer.
 
 ## Tests
 

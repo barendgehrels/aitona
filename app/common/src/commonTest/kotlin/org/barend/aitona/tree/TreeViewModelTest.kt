@@ -1,18 +1,38 @@
 package org.barend.aitona.tree
 
+import org.barend.aitona.person.CitationTarget
+import org.barend.aitona.person.PersonCitation
+import org.barend.aitona.person.CitationItem
+import org.barend.aitona.person.MoveCitationRequest
+import org.barend.aitona.person.DeleteCitationRequest
+import org.barend.aitona.person.CitationEdit
+import org.barend.aitona.person.CitationRequest
+import org.barend.aitona.person.SourcesResponse
+import org.barend.aitona.person.SourceSummary
+import org.barend.aitona.person.allNotes
+import org.barend.aitona.person.NoteItem
+import org.barend.aitona.person.MoveNoteRequest
 import org.barend.aitona.foundation.UiText
 import org.barend.aitona.resources.Res
 import org.barend.aitona.foundation.uiText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.barend.aitona.foundation.ApiException
+import org.barend.aitona.foundation.RefreshSignal
+import org.barend.aitona.foundation.ERROR_CODE_EDIT_CONFLICT
 import org.barend.aitona.foundation.MessageStore
+import org.barend.aitona.foundation.LocalStorage
+import org.barend.aitona.foundation.MemoryKeyValueStore
+import org.barend.aitona.foundation.StorageEntries
+import org.barend.aitona.charts.ChartTab
 import org.barend.aitona.person.DeleteEventRequest
 import org.barend.aitona.person.DeleteNoteRequest
 import org.barend.aitona.person.ChangeMediaRequest
@@ -20,6 +40,9 @@ import org.barend.aitona.person.DeleteMediaRequest
 import org.barend.aitona.person.MediaArrowRequest
 import org.barend.aitona.person.MediaPerson
 import org.barend.aitona.person.MediaPersonRequest
+import org.barend.aitona.person.MediaPortraitRequest
+import org.barend.aitona.person.moved
+import org.barend.aitona.person.firstPortraitCrop
 import org.barend.aitona.person.PersonMedia
 import org.barend.aitona.person.AddRelativeRequest
 import org.barend.aitona.person.AddRelativeResponse
@@ -98,7 +121,11 @@ private class FakeTreeGateway(var result: Result<Genealogy>) : TreeGateway {
         return Result.success(PersonResponse(individual, media = media))
     }
 
+    /** Another user changed the data meanwhile */
+    var conflict = false
+
     override suspend fun changeMedia(request: ChangeMediaRequest): Result<PersonResponse> {
+        if (conflict) return Result.failure(ApiException(ERROR_CODE_EDIT_CONFLICT, "The image was changed meanwhile", 409))
         changedMedia += request
         media = media.map { if (it.id == request.media) it.copy(title = request.title) else it }
         return Result.success(PersonResponse(request.individual, media = media))
@@ -118,6 +145,20 @@ private class FakeTreeGateway(var result: Result<Genealogy>) : TreeGateway {
         media = media.map { item ->
             if (item.id != request.media) item
             else item.copy(people = item.people.map { if (it.id == request.person) MediaPerson(it.id, request.x, request.y) else it })
+        }
+        return Result.success(PersonResponse(request.individual, media = media))
+    }
+
+    val portraits = mutableListOf<MediaPortraitRequest>()
+
+    override suspend fun setPortrait(request: MediaPortraitRequest): Result<PersonResponse> {
+        portraits += request
+        media = media.map { item ->
+            when {
+                item.id == request.media -> item.copy(portrait = request.portrait, crop = request.crop.takeIf { request.portrait })
+                request.portrait -> item.copy(portrait = false, crop = null)
+                else -> item
+            }
         }
         return Result.success(PersonResponse(request.individual, media = media))
     }
@@ -142,6 +183,35 @@ private class FakeTreeGateway(var result: Result<Genealogy>) : TreeGateway {
         savedNotes += request
         val n = request.note
         notes = notes.filterNot { it.id == n.id } + PersonNote(n.id ?: 31, n.text, family = n.family)
+        return Result.success(PersonResponse(request.individual, events = events, notes = notes))
+    }
+
+    var sourceList = listOf(SourceSummary(1, "Church book"))
+    val savedCitations = mutableListOf<CitationRequest>()
+    val deletedCitations = mutableListOf<DeleteCitationRequest>()
+    val movedCitations = mutableListOf<MoveCitationRequest>()
+
+    override suspend fun sources(): Result<SourcesResponse> = Result.success(SourcesResponse(sourceList))
+
+    override suspend fun saveCitation(request: CitationRequest): Result<PersonResponse> {
+        savedCitations += request
+        return Result.success(PersonResponse(request.individual, events = events, notes = notes))
+    }
+
+    override suspend fun deleteCitation(request: DeleteCitationRequest): Result<PersonResponse> {
+        deletedCitations += request
+        return Result.success(PersonResponse(request.individual, events = events, notes = notes))
+    }
+
+    override suspend fun moveCitation(request: MoveCitationRequest): Result<PersonResponse> {
+        movedCitations += request
+        return Result.success(PersonResponse(request.individual, events = events, notes = notes))
+    }
+
+    val movedNotes = mutableListOf<MoveNoteRequest>()
+
+    override suspend fun moveNote(request: MoveNoteRequest): Result<PersonResponse> {
+        movedNotes += request
         return Result.success(PersonResponse(request.individual, events = events, notes = notes))
     }
 
@@ -206,6 +276,27 @@ class TreeViewModelTest {
         assertFalse(state(viewModel).isLoading)
         assertEquals(listOf("d/1", "s"), state(viewModel).rows.map { it.key })
         assertEquals("d/1", state(viewModel).selectedKey)
+    }
+
+    @Test
+    fun continuesWhereTheUserWas() = runTest(dispatcher) {
+        val storage = LocalStorage(MemoryKeyValueStore())
+        storage.set(StorageEntries.INDIVIDUAL, 3)
+        storage.set(StorageEntries.NODE_TEXT, NodeText.ID)
+        storage.set(StorageEntries.CHART, ChartTab.Pedigree)
+        val viewModel = TreeViewModel(FakeTreeGateway(Result.success(Genealogy(sampleTree))), MessageStore(), storage = storage)
+        advanceUntilIdle()
+        assertEquals("d/1/3", state(viewModel).selectedKey)   // Joe, under Robert, opened
+        assertEquals(NodeText.ID, state(viewModel).nodeText)
+        assertEquals(ChartTab.Pedigree, state(viewModel).chart)
+
+        viewModel.onAction(TreeAction.Up)
+        viewModel.onAction(TreeAction.SetNodeText(NodeText.NAME))
+        viewModel.onAction(TreeAction.ShowChart(ChartTab.Family))
+        advanceUntilIdle()
+        assertEquals(1, storage.get(StorageEntries.INDIVIDUAL))
+        assertEquals(NodeText.NAME, storage.get(StorageEntries.NODE_TEXT))
+        assertEquals(ChartTab.Family, storage.get(StorageEntries.CHART))
     }
 
     @Test
@@ -358,9 +449,74 @@ class TreeViewModelTest {
     }
 
     @Test
+    fun aPortraitIsChosenOnAnImage() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val sha = "a".repeat(64)
+        gateway.media = listOf(
+            PersonMedia(50, title = "Wedding", sha256 = sha, display = true, width = 1000, height = 800, people = listOf(MediaPerson(1, 0.5, 0.5))),
+        )
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.ShowImage(50))
+
+        // The first crop: around Robert's arrow, 3:4
+        viewModel.onAction(TreeAction.StartPortrait)
+        val first = state(viewModel).imageView!!.cropping!!
+        assertEquals(firstPortraitCrop(1000, 800, 0.5 to 0.5), first)
+        assertEquals(null, state(viewModel).imageView!!.placing)
+        val moved = first.moved(0.1, 0.0)
+        viewModel.onAction(TreeAction.ChangeCrop(moved))
+        viewModel.onAction(TreeAction.SavePortrait)
+        advanceUntilIdle()
+        assertEquals(listOf(MediaPortraitRequest(1, 50, crop = moved)), gateway.portraits)
+        assertEquals(null, state(viewModel).imageView!!.cropping)
+        // The tree knows it, for the charts
+        assertEquals(TreePortrait(sha, moved), state(viewModel).genealogy?.get(1)?.portrait)
+
+        // Changing it starts from the present crop; cancelled
+        viewModel.onAction(TreeAction.StartPortrait)
+        assertEquals(moved, state(viewModel).imageView!!.cropping)
+        viewModel.onAction(TreeAction.CancelPortrait)
+        assertEquals(null, state(viewModel).imageView!!.cropping)
+
+        viewModel.onAction(TreeAction.RemovePortrait)
+        advanceUntilIdle()
+        assertEquals(MediaPortraitRequest(1, 50, portrait = false), gateway.portraits.last())
+        assertEquals(null, state(viewModel).genealogy?.get(1)?.portrait)
+    }
+
+    @Test
+    fun aReloadLoadsTheDetailsAgainAndAConflictReloadsEverything() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val refresh = RefreshSignal()
+        val messages = MessageStore()
+        val viewModel = TreeViewModel(gateway, messages, refresh = refresh)
+        advanceUntilIdle()
+        assertEquals(listOf(1), gateway.personCalls)
+        // The same first row after the Reload: its details all the same, they may have changed
+        refresh.request()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 1), gateway.personCalls)
+
+        // Changed meanwhile: the editor closes, the tree and the details load anew, with a message
+        gateway.conflict = true
+        viewModel.onAction(TreeAction.EditMedia(50))
+        viewModel.onAction(TreeAction.ChangeMedia(state(viewModel).mediaDraft!!.copy(title = "Our wedding")))
+        viewModel.onAction(TreeAction.SaveMedia)
+        advanceUntilIdle()
+        assertEquals(null, state(viewModel).mediaDraft)
+        assertEquals(false, state(viewModel).isSavingMedia)
+        assertEquals(3, gateway.calls)
+        assertEquals(listOf(1, 1, 1), gateway.personCalls)
+        assertEquals(1, state(viewModel).selectedRow?.individualId)
+        assertEquals(1, messages.messages.value.size)
+    }
+
+    @Test
     fun openMediaOpensTheOriginal() = runTest(dispatcher) {
         val opened = mutableListOf<String>()
-        val viewModel = TreeViewModel(FakeTreeGateway(Result.success(Genealogy(sampleTree))), MessageStore(), openUrl = { opened += it })
+        val viewModel = TreeViewModel(FakeTreeGateway(Result.success(Genealogy(sampleTree))), MessageStore())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.urlRequests.urls.collect { opened += it } }
         advanceUntilIdle()
         viewModel.onAction(TreeAction.OpenMedia("aa"))
         advanceUntilIdle()
@@ -453,13 +609,13 @@ class TreeViewModelTest {
         assertEquals(2, state(viewModel).person!!.notes.size)
 
         // Unchanged: closes without a call
-        viewModel.onAction(TreeAction.EditNote(30))
+        viewModel.onAction(TreeAction.EditNote(noteItem(viewModel, 30)))
         assertEquals(1, state(viewModel).noteDraft!!.citations)
         viewModel.onAction(TreeAction.SaveNote)
         assertEquals(1, gateway.savedNotes.size)
         assertEquals(null, state(viewModel).noteDraft)
 
-        viewModel.onAction(TreeAction.EditNote(30))
+        viewModel.onAction(TreeAction.EditNote(noteItem(viewModel, 30)))
         viewModel.onAction(TreeAction.DeleteNote)
         assertTrue(state(viewModel).noteDraft!!.confirmingDelete)
         assertTrue(gateway.deletedNotes.isEmpty())
@@ -467,7 +623,44 @@ class TreeViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(DeleteNoteRequest(1, 30)), gateway.deletedNotes)
         assertEquals(listOf("Emigrated\nin 1850"), state(viewModel).person!!.notes.map { it.text })
+
+        viewModel.onAction(TreeAction.AddNote)
+        viewModel.onAction(TreeAction.ChangeNote(state(viewModel).noteDraft!!.copy(text = "Later")))
+        viewModel.onAction(TreeAction.SaveNote)
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.MoveNote(noteItem(viewModel, 31), up = true))
+        advanceUntilIdle()
+        assertEquals(listOf(MoveNoteRequest(1, 31, up = true)), gateway.movedNotes)
     }
+
+    @Test
+    fun citeASource() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.AddCitation)
+        advanceUntilIdle()
+        assertEquals(listOf("Church book"), state(viewModel).sources!!.map { it.title })
+        val draft = state(viewModel).citationDraft!!
+        assertTrue(draft.problem != null)   // no source yet
+        viewModel.onAction(TreeAction.ChangeCitation(draft.copy(source = 1, sourceTitle = "Church book", page = "p. 12", quality = "3")))
+        viewModel.onAction(TreeAction.SaveCitation)
+        advanceUntilIdle()
+        assertEquals(listOf(CitationRequest(1, CitationEdit(source = 1, page = "p. 12", quality = "3"))), gateway.savedCitations)
+        assertEquals(null, state(viewModel).citationDraft)
+
+        val item = CitationItem(PersonCitation(40, 1, "Church book", "p. 12"), CitationTarget(event = 7))
+        viewModel.onAction(TreeAction.EditCitation(item))
+        viewModel.onAction(TreeAction.DeleteCitation)
+        viewModel.onAction(TreeAction.DeleteCitation)
+        advanceUntilIdle()
+        assertEquals(listOf(DeleteCitationRequest(1, 40, event = 7)), gateway.deletedCitations)
+        viewModel.onAction(TreeAction.MoveCitation(item, up = false))
+        advanceUntilIdle()
+        assertEquals(listOf(MoveCitationRequest(1, 40, up = false, event = 7)), gateway.movedCitations)
+    }
+
+    private fun noteItem(viewModel: TreeViewModel, id: Int): NoteItem = allNotes(state(viewModel).person!!).first { it.note.id == id }
 
     @Test
     fun uploadRetitleAndRemoveAnImage() = runTest(dispatcher) {

@@ -94,35 +94,58 @@ compose.resources {
     packageOfResClass = "org.barend.aitona.resources"
 }
 
-// The generated config: the service URL, known at compile time.
-// secret.properties, in the root, in .gitignore: cloud_service_url=http://localhost:8787
-// -P wins; a missing URL fails only this task.
-// Both are read through providers, so the configuration cache notices when they change
-// (a plain File read is not tracked: a cached build would keep an old or missing URL).
+// The generated config, known at compile time: the service URL, and whether the tree is public.
+// secret.properties, in the root, in .gitignore:
+//   cloud_service_url=http://localhost:8787            (without -Ptree: local development)
+//   bach.cloud_service_url=https://<service-address>   (with -Ptree=bach: that tree's desktop and mobile apps)
+//   bach.viewer_public=true                            (with -Ptree=bach: the Viewer reads without login)
+// -Pcloud_service_url and -Pviewer_public win. scripts/deploy.sh passes the tree's WORKER_URL and
+// VIEWER_PUBLIC (service/wrangler.toml): the web apps always match their own worker. With -Ptree, a tree without its own URL fails: never
+// the local one by accident. -Pdeploy (scripts/deploy.sh) fails on a URL that isn't https.
+// viewer_public is only for a service with VIEWER_PUBLIC (public data); the Studio ignores it.
+// All is read through providers, so the configuration cache notices when it changes (a plain
+// File read is not tracked: a cached build would keep an old or missing URL).
 val secretFile = rootProject.layout.projectDirectory.file("secret.properties")
+val tree: String = providers.gradleProperty("tree").orNull?.trim().orEmpty()
+val isDeploy: Boolean = providers.gradleProperty("deploy").isPresent
+val keyPrefix = if (tree.isEmpty()) "" else "$tree."
+fun secretProperty(name: String): Provider<String> =
+    providers.fileContents(secretFile).asText.map { text ->
+        Properties().apply { load(text.reader()) }.getProperty(name).orEmpty().trim()
+    }
+
 val cloudServiceUrl: Provider<String> = providers.gradleProperty("cloud_service_url")
-    .orElse(
-        providers.fileContents(secretFile).asText.map { text ->
-            Properties().apply { load(text.reader()) }.getProperty("cloud_service_url").orEmpty().trim()
-        },
-    )
+    .orElse(secretProperty("${keyPrefix}cloud_service_url"))
     .orElse("")
+
+val viewerPublic: Provider<Boolean> = providers.gradleProperty("viewer_public")
+    .orElse(secretProperty("${keyPrefix}viewer_public"))
+    .map { it == "true" }
+    .orElse(false)
 
 val generatedFolder = "generated/kotlin/config"
 
 val generateConfig = tasks.register("generateConfig") {
     val url = cloudServiceUrl
+    val isPublic = viewerPublic
+    val treeName = tree
+    val mustBeHttps = isDeploy
     val file = layout.buildDirectory.file("$generatedFolder/AppConfig.kt")
     inputs.property("url", url)
+    inputs.property("viewerPublic", isPublic)
+    inputs.property("deploy", mustBeHttps)
     outputs.file(file)
     doLast {
         val value = url.get()
-        if (value.isBlank()) throw GradleException("cloud_service_url: not in secret.properties, and no -P")
+        val key = if (treeName.isEmpty()) "cloud_service_url" else "$treeName.cloud_service_url"
+        if (value.isBlank()) throw GradleException("$key: not in secret.properties, and no -Pcloud_service_url")
+        if (mustBeHttps && !value.startsWith("https://")) throw GradleException("$key is not https, for a deploy: $value")
         val content = """
             package generated
 
             internal object AppConfig {
                 const val CLOUD_SERVICE_URL: String = "$value"
+                const val VIEWER_PUBLIC: Boolean = ${isPublic.get()}
             }
         """.trimIndent()
         file.get().asFile.apply { parentFile.mkdirs(); writeText(content) }

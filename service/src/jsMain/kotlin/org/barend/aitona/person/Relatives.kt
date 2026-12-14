@@ -24,10 +24,10 @@ import web.http.Response
 
 /** POST /person/relative with core's AddRelativeRequest, for a user with EDIT: a new individual, related */
 suspend fun handleAddRelative(call: Call): Response {
-    requirePermission(call, Permission.EDIT)
+    val user = requirePermission(call, Permission.EDIT)
     val request = call.decodeBody<AddRelativeRequest>()
     val db = requireDb(call.env)
-    val added = addRelative(db, request, changeDate(nowIso()))
+    val added = addRelative(db, request, changeDate(nowIso()), user.id)
     return jsonResponse(relativeResponse(db, request.individual, added))
 }
 
@@ -84,7 +84,7 @@ private fun link(individual: Int, family: Int, seq: Int, role: Int) = SqlStateme
  * RelativesInterface), in one transaction: the individual with their name, birth and death, the
  * family when it is new, and the links.
  */
-internal suspend fun addRelative(db: D1Database, request: AddRelativeRequest, changed: String): AddedRelative {
+internal suspend fun addRelative(db: D1Database, request: AddRelativeRequest, changed: String, userId: Int? = null): AddedRelative {
     relativeProblem(request)?.let { badRequest(it.english) }
     val individual = request.individual
     val families = partnerFamilies(db, individual) // a 404 for an unknown individual
@@ -179,18 +179,26 @@ internal suspend fun addRelative(db: D1Database, request: AddRelativeRequest, ch
             SqlStatement("UPDATE ${S.FAM.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, family))
         },
     )
+    val history = History(userId, changed)
+    val recordHistory = listOf(
+        // "father of 12": what the new individual is of the one they were added to
+        history.inserted(S.INDI, added, "${request.kind.name.lowercase()} of $individual"),
+        if (isNewFamily) history.inserted(S.FAM, family, null) else history.updated(S.FAM, family, "members"),
+    )
     val owner = Owner(added, null)
     val birthPlace = request.birthPlace.trim().ifEmpty { null }
     val deathPlace = request.deathPlace.trim().ifEmpty { null }
     val events = buildList {
         if (birthDate != null || birthPlace != null) {
             addAll(eventStatements(owner, null, EventFields("BIRT", null, null, birthDate, birthPlace, null, null), GedcomDate.NONE, changed))
+            add(history.inserted(S.EVEN, changedFields("code" to true, "date" to (birthDate != null), "place" to (birthPlace != null))))
         }
         if (deathDate != null || deathPlace != null) {
             addAll(eventStatements(owner, null, EventFields("DEAT", null, null, deathDate, deathPlace, null, null), GedcomDate.NONE, changed))
+            add(history.inserted(S.EVEN, changedFields("code" to true, "date" to (deathDate != null), "place" to (deathPlace != null))))
         }
     }
-    val all = record + statements + events +
+    val all = record + statements + recordHistory + events +
         SqlStatement("UPDATE ${S.INDI.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, individual))
     db.batch(all.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
     return AddedRelative(added, family)

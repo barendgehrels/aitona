@@ -58,4 +58,50 @@ class NamesDraftTest {
         val draft = NamesDraft.of(person)
         assertFalse(draft.change(draft.names[0].key, given = " John ").isChanged)
     }
+
+    @Test
+    fun referencesAreChangedAddedAndRemoved() {
+        val withRefns = person.copy(refns = listOf(PersonRefn("R17", "kate", 30), PersonRefn("B205", "ken1970", 31)))
+        var draft = NamesDraft.of(withRefns)
+        assertEquals(listOf(RefnEdit(30, "R17", "kate"), RefnEdit(31, "B205", "ken1970")), draft.refnEdits)
+        assertNull(draft.request().refns)                  // unchanged: the service leaves them
+        draft = draft.addRefn()
+        assertTrue(draft.isChanged)
+        assertNotNull(draft.problem)                       // the new reference is still empty
+        draft = draft.changeRefn(draft.refns.last().key, value = "B1")
+        draft = draft.changeRefn(draft.refns[1].key, type = "")
+        draft = draft.removeRefn(draft.refns[0].key)
+        assertNull(draft.problem)
+        assertEquals(listOf(RefnEdit(31, "B205", ""), RefnEdit(null, "B1", "")), draft.request().refns)
+        // The keys of names and references differ, so a new name doesn't collide with a reference
+        assertEquals(draft.names.size + draft.refns.size, (draft.names.map { it.key } + draft.refns.map { it.key }).toSet().size)
+    }
+
+    @Test
+    fun aChartShowsOneNameAndSomeoneCanBeLeftOut() {
+        val stored = person.copy(
+            useIn = "report",
+            names = listOf(person.names[0], person.names[1].copy(useIn = "fan, family")),
+        )
+        var draft = NamesDraft.of(stored)
+        assertEquals(listOf("fan", "family"), draft.names[1].useIn)
+        assertNull(draft.request().useIn)
+        assertNull(draft.edits[1].useIn)
+
+        // Checking the main name for the fan moves the check from the other name
+        draft = draft.check(draft.names[0].key, USE_FAN, true)
+        assertEquals(listOf("fan"), draft.names[0].useIn)
+        assertEquals(listOf("family"), draft.names[1].useIn)
+        assertEquals(listOf("fan", "family"), draft.edits.map { it.useIn })
+        assertTrue(draft.isChanged)
+        assertNull(draft.problem)
+
+        // Left out of the family chart; the word not known here stays
+        draft = draft.show(USE_FAMILY, false)
+        assertEquals("report, -family", draft.request().useIn)
+        assertEquals(NamesDraft.of(stored).request().useIn, draft.show(USE_FAMILY, true).request().useIn)
+
+        // Unchecking clears it
+        assertEquals("", draft.check(draft.names[1].key, USE_FAMILY, false).edits[1].useIn)
+    }
 }

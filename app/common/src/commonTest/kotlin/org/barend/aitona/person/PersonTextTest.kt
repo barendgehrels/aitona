@@ -24,7 +24,7 @@ class PersonTextTest {
     @Test
     fun eventLines() {
         val occupation = PersonEvent(1, "OCCU", attribute = "organist", date = "1703", place = "Arnstadt",
-            type = "", notes = listOf("In the New Church"))
+            type = "", notes = listOf(PersonNote(text = "In the New Church")))
         assertEquals("1703, Arnstadt", eventWhenAndWhere(occupation))
         assertEquals(listOf(UiText.Plain("organist"), UiText.Plain("In the New Church")), eventDetails(occupation, null))
         val marriage = PersonEvent(2, "MARR", date = "17 Oct 1707", age = "22y", family = 1)
@@ -36,6 +36,8 @@ class PersonTextTest {
     fun namesAndIds() {
         assertEquals("Dr. Anna Smith Jr. \"Annie\"",
             fullName(PersonName(name = "Anna Smith", prefix = "Dr.", suffix = "Jr.", nickname = "Annie")))
+        assertEquals("Mary Ann van Beethoven \"Mary Ann\"",
+            fullName(PersonName(name = "Mary_Ann van_Beethoven", nickname = "Mary_Ann")))
         assertEquals(uiText(Res.string.name_marnm), nameLabel(PersonName(code = "_MARNM")))
         assertEquals(uiText(Res.string.name_name), nameLabel(PersonName()))
         assertEquals("Id 12 · @I12@ · RIN 7 · REFN 3a (user) · REFN 4",

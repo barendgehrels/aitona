@@ -41,6 +41,8 @@ data class EventEdit(
     val place: String = "",
     val age: String = "",
     val cause: String = "",
+    /** Where it is used, or not: "fan, -family" (see UseIn.kt); null leaves it as it is, empty clears it */
+    val useIn: String? = null,
 )
 
 /** The events and attributes of an individual, as GEDCOM 5.5.1 has them */
@@ -70,6 +72,7 @@ fun eventProblem(event: EventEdit, isFamilyEvent: Boolean): EditProblem? {
     val fields = listOf(event.attribute, event.type, event.date, event.place, event.age, event.cause)
     if (fields.any { it.length > MAX_EVENT_FIELD_LENGTH }) return EditProblem.EVENT_FIELD_TOO_LONG
     if (fields.any { f -> f.any { it < ' ' } }) return EditProblem.EVENT_FIELD_ONE_LINE
+    if (!isValidUseIn(parseUseIn(event.useIn))) return EditProblem.USE_IN_INVALID
     return null
 }
 

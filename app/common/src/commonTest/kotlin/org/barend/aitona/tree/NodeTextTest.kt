@@ -20,5 +20,6 @@ class NodeTextTest {
         assertEquals("Robert Eugene Williams (12)", nodeText(robert, NodeText.DESCENDANTS, 12))
         assertEquals("Joe Williams", nodeText(joe, NodeText.DESCENDANTS))
         assertEquals("? [9]", nodeText(TreeIndividual(9), NodeText.ID))
+        assertEquals("Mary Ann van Beethoven", nodeText(TreeIndividual(9, name = "Mary_Ann van_Beethoven"), NodeText.NAME))
     }
 }

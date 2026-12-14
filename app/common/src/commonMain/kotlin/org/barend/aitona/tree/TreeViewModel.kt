@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -24,10 +25,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.barend.aitona.foundation.MessageStore
+import org.barend.aitona.foundation.LocalStorage
+import org.barend.aitona.foundation.StorageEntries
+import org.barend.aitona.charts.ChartTab
+import org.barend.aitona.foundation.isEditConflict
 import org.barend.aitona.foundation.RefreshSignal
+import org.barend.aitona.foundation.UrlRequests
 import org.barend.aitona.foundation.onRequest
 import org.barend.aitona.foundation.log
 import org.barend.aitona.person.MEDIA_DISPLAY
+import org.barend.aitona.person.displayName
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.barend.aitona.person.DeleteEventRequest
 import org.barend.aitona.person.EventDraft
@@ -37,6 +44,14 @@ import org.barend.aitona.person.ChangeMediaRequest
 import org.barend.aitona.person.DeleteMediaRequest
 import org.barend.aitona.person.ImageView
 import org.barend.aitona.person.MediaArrowRequest
+import org.barend.aitona.person.MediaPortraitRequest
+import org.barend.aitona.person.Crop
+import org.barend.aitona.person.firstPortraitCrop
+import org.barend.aitona.person.portraitOf
+import org.barend.aitona.person.cropPortrait
+import org.barend.aitona.person.scaledDown
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.barend.aitona.person.MediaDraft
 import org.barend.aitona.person.MediaPersonRequest
 import org.barend.aitona.person.PersonMedia
@@ -48,6 +63,14 @@ import org.barend.aitona.person.DeleteIndividualResponse
 import org.barend.aitona.foundation.PickedFile
 import org.barend.aitona.foundation.pickFile as platformPickFile
 import org.barend.aitona.person.NoteDraft
+import org.barend.aitona.person.NoteItem
+import org.barend.aitona.person.CitationDraft
+import org.barend.aitona.person.CitationItem
+import org.barend.aitona.person.CitationRequest
+import org.barend.aitona.person.DeleteCitationRequest
+import org.barend.aitona.person.MoveCitationRequest
+import org.barend.aitona.person.SourceSummary
+import org.barend.aitona.person.MoveNoteRequest
 import org.barend.aitona.person.NoteRequest
 import org.barend.aitona.person.NamesDraft
 import org.barend.aitona.person.PersonResponse
@@ -67,8 +90,12 @@ data class TreeUiState(
     val isPersonLoading: Boolean = false,
     /** The results of the last search, null when there is no search */
     val searchResults: List<RelationLink>? = null,
-    /** The display copies of images loaded so far, by sha256: the most recent ones */
+    /** The display copies of images loaded so far, by sha256: the most recent ones (the viewer, the portrait) */
     val images: Map<String, ImageBitmap> = emptyMap(),
+    /** The thumbnails of the media grid, by sha256: those of the individual shown, and the most recent others */
+    val thumbnails: Map<String, ImageBitmap> = emptyMap(),
+    /** The portraits for the charts, small and cropped: the most recent ones */
+    val portraits: Map<TreePortrait, ImageBitmap> = emptyMap(),
     /** The names of the selected individual while they are edited (the Studio); null otherwise */
     val namesDraft: NamesDraft? = null,
     val isSavingNames: Boolean = false,
@@ -78,6 +105,11 @@ data class TreeUiState(
     /** The note being edited or added (the Studio); null otherwise */
     val noteDraft: NoteDraft? = null,
     val isSavingNote: Boolean = false,
+    /** The citation being edited or added (the Studio); null otherwise */
+    val citationDraft: CitationDraft? = null,
+    val isSavingCitation: Boolean = false,
+    /** The sources to cite, loaded when a citation is added; null until then */
+    val sources: List<SourceSummary>? = null,
     /** The media file being uploaded or edited (the Studio); null otherwise */
     val mediaDraft: MediaDraft? = null,
     val isSavingMedia: Boolean = false,
@@ -89,9 +121,20 @@ data class TreeUiState(
     /** What goes when the selected individual is deleted, to confirm (the Studio); null otherwise */
     val deleteConfirmation: DeleteConfirmation? = null,
     val isDeleting: Boolean = false,
-    /** While the GEDCOM file is made and saved */
+    /** The loaded tree, for the charts; null while loading */
+    val genealogy: Genealogy? = null,
+    /** The chart shown in the charts */
+    val chart: ChartTab = ChartTab.Fan,
 ) {
     val selectedRow: OutlineRow? get() = rows.firstOrNull { it.key == selectedKey }
+
+    /** Without any editor, dialog or confirmation open */
+    fun withEditorsClosed(): TreeUiState = copy(
+        namesDraft = null, isSavingNames = false, eventDraft = null, isSavingEvent = false,
+        noteDraft = null, isSavingNote = false, citationDraft = null, isSavingCitation = false, sources = null,
+        mediaDraft = null, isSavingMedia = false, imageView = null, relativeDraft = null, isSavingRelative = false,
+        deleteConfirmation = null, isDeleting = false,
+    )
 }
 
 /** The preview of deleting an individual, with the other members of the families ("Alice Brown, Peter Smith") */
@@ -111,6 +154,7 @@ sealed interface TreeAction {
     data object Right : TreeAction
     data object Left : TreeAction
     data class SetNodeText(val nodeText: NodeText) : TreeAction
+    data class ShowChart(val chart: ChartTab) : TreeAction
     /** The ancestors of the selected individual */
     data object ShowPedigree : TreeAction
     data object ShowDescendants : TreeAction
@@ -120,6 +164,11 @@ sealed interface TreeAction {
     data object ClearSearch : TreeAction
     /** Load the display copy of an image (by sha256), when it comes into view */
     data class LoadImage(val sha256: String) : TreeAction
+
+    /** The small copy of an image for the media grid */
+    data class LoadThumbnail(val sha256: String) : TreeAction
+    /** Load a portrait for the charts, when it comes into view */
+    data class LoadPortrait(val portrait: TreePortrait) : TreeAction
     /** Open a media file outside the app, in the browser */
     data class OpenMedia(val sha256: String) : TreeAction
     /** Edit the names of the selected individual: the editor opens with its loaded details */
@@ -136,13 +185,23 @@ sealed interface TreeAction {
     data object DeleteEvent : TreeAction
     data object CancelEvent : TreeAction
     /** Edit a note of the selected individual (or of one of their families), by its id */
-    data class EditNote(val id: Int) : TreeAction
+    data class EditNote(val item: NoteItem) : TreeAction
+    data class MoveNote(val item: NoteItem, val up: Boolean) : TreeAction
     data object AddNote : TreeAction
     data class ChangeNote(val draft: NoteDraft) : TreeAction
     data object SaveNote : TreeAction
     /** The first time: ask to confirm; the second time: delete */
     data object DeleteNote : TreeAction
     data object CancelNote : TreeAction
+    /** Edit a citation of the selected individual (or of one of their names, events or notes) */
+    data class EditCitation(val item: CitationItem) : TreeAction
+    data class MoveCitation(val item: CitationItem, val up: Boolean) : TreeAction
+    data object AddCitation : TreeAction
+    data class ChangeCitation(val draft: CitationDraft) : TreeAction
+    data object SaveCitation : TreeAction
+    /** The first time: ask to confirm; the second time: delete */
+    data object DeleteCitation : TreeAction
+    data object CancelCitation : TreeAction
     /** Choose a file to upload for the selected individual; the editor opens with it */
     data object AddMedia : TreeAction
     /** Edit a media file of the selected individual, by its multimedia object */
@@ -164,6 +223,14 @@ sealed interface TreeAction {
     /** [person] is on the image shown too: it is linked to them; or no longer */
     data class AddImagePerson(val person: Int) : TreeAction
     data class RemoveImagePerson(val person: Int) : TreeAction
+    /** The Studio: choose the crop of the individual's portrait on the image shown (a new one, or the present one) */
+    data object StartPortrait : TreeAction
+    data class ChangeCrop(val crop: Crop) : TreeAction
+    /** The image shown is the individual's portrait, with the crop chosen */
+    data object SavePortrait : TreeAction
+    data object CancelPortrait : TreeAction
+    /** The image shown is no longer the individual's portrait */
+    data object RemovePortrait : TreeAction
     /** Add a new individual as a relative of the selected one: the editor opens */
     data class AddRelative(val kind: RelativeKind) : TreeAction
     data class ChangeRelative(val draft: RelativeDraft) : TreeAction
@@ -199,23 +266,42 @@ data class Relations(
 /** How long the selection must stay before its details are loaded: browsing with the arrow keys loads nothing */
 const val PERSON_LOAD_DELAY_MS = 200L
 
+/** How long a selection must stay before it is kept for the next start */
+const val KEEP_SELECTION_DELAY_MS = 1000L
+
 /** How many display copies stay in memory (about 1-4 MB each, decoded) */
-const val MAX_CACHED_IMAGES = 40
+const val MAX_CACHED_IMAGES = 10
+
+/** The thumbnails kept besides those of the individual shown, which stay whatever their number */
+const val MAX_CACHED_THUMBNAILS = 60
+
+/** How many portraits of the charts stay in memory (75 KB each) */
+const val MAX_CACHED_PORTRAITS = 400
+
+/** How many portraits load at the same time */
+private const val PARALLEL_PORTRAITS = 6
 
 class TreeViewModel(
     private val gateway: TreeGateway,
     private val messages: MessageStore,
-    /** Opens a URL outside the app; from the screen (LocalUriHandler) */
-    private val openUrl: (String) -> Unit = {},
     /** Lets the user choose a file; null when cancelled */
     private val pickFile: suspend () -> PickedFile? = ::platformPickFile,
     /** The Reload of the settings */
     refresh: RefreshSignal? = null,
+    /** Where the user was (the individual, the node text, the chart), kept to continue there; null in tests */
+    private val storage: LocalStorage? = null,
 ) : ViewModel() {
     val treeUiState: StateFlow<TreeUiState>
         field = MutableStateFlow(TreeUiState())
 
+    /** The originals to open outside the app (the screen opens them) */
+    val urlRequests = UrlRequests()
+
     private var genealogy: Genealogy? = null
+        set(value) {
+            field = value
+            treeUiState.update { it.copy(genealogy = value) }
+        }
 
     /** The expanded rows per mode; the descendants keep theirs while a pedigree is shown */
     private var descendantsExpanded: Set<String> = emptySet()
@@ -224,8 +310,24 @@ class TreeViewModel(
 
     private var loadJob: Job? = null
 
+    /** Counts the trees loaded: the details of the selected individual are loaded anew with each */
+    private val treeLoads = MutableStateFlow(0)
+
+    /** The chosen file while its editor is open: not in the state, which is compared often */
+    private var pickedFile: PickedFile? = null
+
     init {
-        reload()
+        if (storage == null) {
+            reload()
+        } else {
+            viewModelScope.launch {
+                val nodeText = storage.get(StorageEntries.NODE_TEXT)
+                val chart = storage.get(StorageEntries.CHART)
+                treeUiState.update { it.copy(nodeText = nodeText ?: it.nodeText, chart = chart ?: it.chart) }
+                reload(keep = storage.get(StorageEntries.INDIVIDUAL))
+                keepSelection(storage)
+            }
+        }
         loadDetailsOfSelection()
         refresh.onRequest(viewModelScope) { reload() }
     }
@@ -237,13 +339,22 @@ class TreeViewModel(
         TreeAction.Down -> moveSelection(+1)
         TreeAction.Right -> right()
         TreeAction.Left -> left()
-        is TreeAction.SetNodeText -> refresh(nodeText = action.nodeText)
+        is TreeAction.SetNodeText -> {
+            refresh(nodeText = action.nodeText)
+            store { set(StorageEntries.NODE_TEXT, action.nodeText) }
+        }
+        is TreeAction.ShowChart -> {
+            treeUiState.update { it.copy(chart = action.chart) }
+            store { set(StorageEntries.CHART, action.chart) }
+        }
         TreeAction.ShowPedigree -> showPedigree()
         TreeAction.ShowDescendants -> showDescendants()
         is TreeAction.Reveal -> reveal(action.individualId)
         is TreeAction.Search -> runSearch(action.query)
         TreeAction.ClearSearch -> treeUiState.update { it.copy(searchResults = null) }
         is TreeAction.LoadImage -> loadImage(action.sha256)
+        is TreeAction.LoadThumbnail -> loadThumbnail(action.sha256)
+        is TreeAction.LoadPortrait -> loadPortrait(action.portrait)
         is TreeAction.OpenMedia -> openMedia(action.sha256)
         TreeAction.EditNames -> treeUiState.update { state -> state.copy(namesDraft = state.person?.let { NamesDraft.of(it) }) }
         is TreeAction.ChangeNames -> treeUiState.update { it.copy(namesDraft = action.draft) }
@@ -259,14 +370,23 @@ class TreeViewModel(
         TreeAction.DeleteEvent -> deleteEvent()
         TreeAction.CancelEvent -> treeUiState.update { it.copy(eventDraft = null) }
         is TreeAction.EditNote -> treeUiState.update { state ->
-            val note = state.person?.notes?.firstOrNull { it.id == action.id }
-            state.copy(noteDraft = note?.let { NoteDraft.of(state.person.id, it) })
+            state.copy(noteDraft = state.person?.let { NoteDraft.of(it.id, action.item) })
         }
+        is TreeAction.MoveNote -> moveNote(action.item, action.up)
         TreeAction.AddNote -> treeUiState.update { state -> state.copy(noteDraft = state.person?.let { NoteDraft.new(it.id) }) }
         is TreeAction.ChangeNote -> treeUiState.update { it.copy(noteDraft = action.draft) }
         TreeAction.SaveNote -> saveNote()
         TreeAction.DeleteNote -> deleteNote()
         TreeAction.CancelNote -> treeUiState.update { it.copy(noteDraft = null) }
+        is TreeAction.EditCitation -> treeUiState.update { state ->
+            state.copy(citationDraft = state.person?.let { CitationDraft.of(it.id, action.item) })
+        }
+        is TreeAction.MoveCitation -> moveCitation(action.item, action.up)
+        TreeAction.AddCitation -> addCitation()
+        is TreeAction.ChangeCitation -> treeUiState.update { it.copy(citationDraft = action.draft) }
+        TreeAction.SaveCitation -> saveCitation()
+        TreeAction.DeleteCitation -> deleteCitation()
+        TreeAction.CancelCitation -> treeUiState.update { it.copy(citationDraft = null) }
         TreeAction.AddMedia -> addMedia()
         is TreeAction.AddRelative -> treeUiState.update { state -> state.copy(relativeDraft = newRelative(action.kind)) }
         is TreeAction.ChangeRelative -> treeUiState.update { it.copy(relativeDraft = action.draft) }
@@ -301,6 +421,17 @@ class TreeViewModel(
         is TreeAction.RemoveImagePerson -> changeImage { view ->
             gateway.linkMediaPerson(MediaPersonRequest(view.individual, view.media, action.person, remove = true))
         }
+        TreeAction.StartPortrait -> startPortrait()
+        is TreeAction.ChangeCrop -> treeUiState.update { state ->
+            state.copy(imageView = state.imageView?.takeIf { it.cropping != null }?.copy(cropping = action.crop) ?: state.imageView)
+        }
+        TreeAction.SavePortrait -> treeUiState.value.imageView?.cropping?.let { crop ->
+            changeImage { view -> gateway.setPortrait(MediaPortraitRequest(view.individual, view.media, crop = crop)) }
+        }
+        TreeAction.CancelPortrait -> treeUiState.update { it.copy(imageView = it.imageView?.copy(cropping = null)) }
+        TreeAction.RemovePortrait -> changeImage { view ->
+            gateway.setPortrait(MediaPortraitRequest(view.individual, view.media, portrait = false))
+        }
     }
 
     private fun showImage(media: Int) = treeUiState.update { state ->
@@ -308,6 +439,21 @@ class TreeViewModel(
         val item = person.media.firstOrNull { it.id == media } ?: return@update state
         val placing = person.id.takeIf { id -> item.people.any { it.id == id } }
         state.copy(imageView = ImageView(person.id, media, names = peopleNames(item), placing = placing))
+    }
+
+    /**
+     * Starts choosing the crop of the portrait: the present one, or a new one around the
+     * individual's arrow (by the size of the display copy, which has the shape of the original)
+     */
+    private fun startPortrait() = treeUiState.update { state ->
+        val view = state.imageView ?: return@update state
+        val item = state.person?.media?.firstOrNull { it.id == view.media } ?: return@update state
+        val bitmap = item.sha256?.let { state.images[it] }
+        val width = bitmap?.width ?: item.width ?: return@update state
+        val height = bitmap?.height ?: item.height ?: return@update state
+        val arrow = item.people.firstOrNull { it.id == view.individual && it.hasArrow }?.let { it.x!! to it.y!! }
+        val crop = item.crop.takeIf { item.portrait } ?: firstPortraitCrop(width, height, arrow)
+        state.copy(imageView = view.copy(cropping = crop, placing = null))
     }
 
     /** The names of the people on an image, as the tree shows them */
@@ -346,7 +492,7 @@ class TreeViewModel(
                         val next = item?.let {
                             val onImage = it.people.map { person -> person.id }
                             val placing = listOfNotNull(placeNext, current.placing, current.individual).firstOrNull { p -> p in onImage }
-                            current.copy(names = peopleNames(it), placing = placing, searchResults = null, isSaving = false)
+                            current.copy(names = peopleNames(it), placing = placing, searchResults = null, isSaving = false, cropping = null)
                         }
                         state.copy(imageView = next)
                     }
@@ -354,7 +500,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(imageView = it.imageView?.copy(isSaving = false)) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -377,7 +523,7 @@ class TreeViewModel(
                 onSuccess = { person -> namesSaved(person) },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isSavingNames = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -419,7 +565,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isSavingEvent = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -447,7 +593,83 @@ class TreeViewModel(
             treeUiState.update { it.copy(noteDraft = draft.copy(confirmingDelete = true)) }
             return
         }
-        changeNote { gateway.deleteNote(DeleteNoteRequest(draft.individual, id)) }
+        val target = draft.target
+        changeNote { gateway.deleteNote(DeleteNoteRequest(draft.individual, id, target.family, target.name, target.event)) }
+    }
+
+    /** One place up or down among the notes of the same owner; saved at once */
+    private fun moveNote(item: NoteItem, up: Boolean) {
+        val person = treeUiState.value.person ?: return
+        val id = item.note.id ?: return
+        if (treeUiState.value.isSavingNote) return
+        val target = item.target
+        changeNote { gateway.moveNote(MoveNoteRequest(person.id, id, up, target.family, target.name, target.event)) }
+    }
+
+    /** A new citation: the editor opens at once; the sources load (again) meanwhile */
+    private fun addCitation() {
+        val person = treeUiState.value.person ?: return
+        treeUiState.update { it.copy(citationDraft = CitationDraft.new(person.id)) }
+        viewModelScope.launch {
+            gateway.sources().fold(
+                onSuccess = { response -> treeUiState.update { it.copy(sources = response.sources) } },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(citationDraft = null) }
+                    messages.show(error)
+                },
+            )
+        }
+    }
+
+    private fun saveCitation() {
+        val draft = treeUiState.value.citationDraft ?: return
+        if (treeUiState.value.isSavingCitation) return
+        draft.problem?.let {
+            messages.show(it, isError = true)
+            return
+        }
+        if (!draft.isChanged) {
+            treeUiState.update { it.copy(citationDraft = null) }
+            return
+        }
+        changeCitation { gateway.saveCitation(CitationRequest(draft.individual, draft.edit)) }
+    }
+
+    private fun deleteCitation() {
+        val draft = treeUiState.value.citationDraft ?: return
+        val id = draft.id ?: return
+        if (treeUiState.value.isSavingCitation) return
+        if (!draft.confirmingDelete) {
+            treeUiState.update { it.copy(citationDraft = draft.copy(confirmingDelete = true)) }
+            return
+        }
+        val target = draft.target
+        changeCitation { gateway.deleteCitation(DeleteCitationRequest(draft.individual, id, target.name, target.event, target.note)) }
+    }
+
+    /** One place up or down among the citations of the same owner; saved at once */
+    private fun moveCitation(item: CitationItem, up: Boolean) {
+        val person = treeUiState.value.person ?: return
+        if (treeUiState.value.isSavingCitation) return
+        val target = item.target
+        changeCitation { gateway.moveCitation(MoveCitationRequest(person.id, item.citation.id, up, target.name, target.event, target.note)) }
+    }
+
+    /** Saves, deletes or moves a citation; the editor closes when that worked */
+    private fun changeCitation(call: suspend () -> Result<PersonResponse>) {
+        treeUiState.update { it.copy(isSavingCitation = true) }
+        viewModelScope.launch {
+            call().fold(
+                onSuccess = { person ->
+                    treeUiState.update { it.copy(citationDraft = null, isSavingCitation = false) }
+                    personSaved(person)
+                },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingCitation = false) }
+                    editFailed(error)
+                },
+            )
+        }
     }
 
     /** Saves or deletes the note of the editor; it closes when that worked */
@@ -461,7 +683,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isSavingNote = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -515,7 +737,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isSavingRelative = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -530,7 +752,7 @@ class TreeViewModel(
         personSaved(response.person)
         val id = response.person.id
         if (treeUiState.value.selectedRow?.individualId != id) reveal(id)
-        val name = response.added.name?.takeIf { it.isNotBlank() }
+        val name = response.added.name?.takeIf { it.isNotBlank() }?.let(::displayName)
         if (name != null) messages.show(Res.string.message_relative_added, name)
         else messages.show(Res.string.message_new_relative_added)
     }
@@ -546,7 +768,7 @@ class TreeViewModel(
                     fun members(family: Int): UiText {
                         val f = loaded.family(family) ?: return UiText.Plain("?")
                         val others = (listOfNotNull(f.husband, f.wife) + f.children.map { it.id }).filter { it != id }
-                        val names = others.map { loaded[it]?.name?.takeIf { n -> n.isNotBlank() } ?: UNKNOWN_NAME }
+                        val names = others.map { loaded[it]?.name?.takeIf { n -> n.isNotBlank() }?.let(::displayName) ?: UNKNOWN_NAME }
                         return if (names.isEmpty()) uiText(Res.string.delete_nobody_else)
                         else UiText.Plain(names.take(3).joinToString(", ") + if (names.size > 3) ", …" else "")
                     }
@@ -560,7 +782,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isDeleting = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -582,7 +804,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isDeleting = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -594,9 +816,6 @@ class TreeViewModel(
         refresh()
         if (next != null && genealogy?.get(next) != null) reveal(next)
     }
-
-    /** The chosen file while its editor is open: not in the state, which is compared often */
-    private var pickedFile: PickedFile? = null
 
     private fun addMedia() {
         val individual = treeUiState.value.person?.id ?: return
@@ -651,7 +870,7 @@ class TreeViewModel(
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isSavingMedia = false) }
-                    messages.show(error)
+                    editFailed(error)
                 },
             )
         }
@@ -670,8 +889,12 @@ class TreeViewModel(
     private fun personSaved(person: PersonResponse) {
         val main = person.names.firstOrNull()
         val changed = genealogy
-            ?.renamed(person.id, main?.name, main?.surname)
+            ?.renamed(
+                person.id, main?.name, main?.surname, person.useIn,
+                person.names.filter { it.useIn != null }.map { TreeName(it.name, it.surname, it.useIn) },
+            )
             ?.withLifetime(person.id, lifetimeEvent(person, "BIRT"), lifetimeEvent(person, "DEAT"))
+            ?.withPortrait(person.id, portraitOf(person))
         genealogy = changed
         treeUiState.update { state ->
             val isSelected = state.relations?.individual?.id == person.id
@@ -690,6 +913,30 @@ class TreeViewModel(
 
     private val loadingImages = mutableSetOf<String>()
 
+    private val loadingPortraits = mutableSetOf<TreePortrait>()
+    private val portraitLoads = Semaphore(PARALLEL_PORTRAITS)
+
+    /** A portrait: from the display copy (loaded, or loaded now), cropped and made small */
+    private fun loadPortrait(portrait: TreePortrait) {
+        if (portrait in treeUiState.value.portraits || !loadingPortraits.add(portrait)) return
+        viewModelScope.launch {
+            portraitLoads.withPermit {
+                val loaded = treeUiState.value.images[portrait.sha256]
+                val bitmap = if (loaded != null) Result.success(loaded) else gateway.media(portrait.sha256, MEDIA_DISPLAY)
+                    .mapCatching { bytes -> withContext(Dispatchers.Default) { bytes.decodeToImageBitmap() } }
+                bitmap.mapCatching { withContext(Dispatchers.Default) { cropPortrait(it, portrait.crop) } }.fold(
+                    onSuccess = { small ->
+                        treeUiState.update { state ->
+                            state.copy(portraits = state.portraits.withRecent(portrait, small, MAX_CACHED_PORTRAITS))
+                        }
+                    },
+                    onFailure = { error -> log("Portrait ${portrait.sha256} not loaded: ${error.message}") },
+                )
+            }
+            loadingPortraits.remove(portrait)
+        }
+    }
+
     private fun loadImage(sha256: String) {
         if (sha256 in treeUiState.value.images || !loadingImages.add(sha256)) return
         viewModelScope.launch {
@@ -697,15 +944,35 @@ class TreeViewModel(
                 .mapCatching { bytes -> withContext(Dispatchers.Default) { bytes.decodeToImageBitmap() } }
                 .fold(
                     onSuccess = { bitmap ->
-                        // The oldest go first: a map keeps the order in which they were added
                         treeUiState.update { state ->
-                            val images = (state.images - sha256) + (sha256 to bitmap)
-                            state.copy(images = images.entries.toList().takeLast(MAX_CACHED_IMAGES).associate { it.toPair() })
+                            state.copy(images = state.images.withRecent(sha256, bitmap, MAX_CACHED_IMAGES, keep = state.shownImages()))
                         }
                     },
                     onFailure = { error -> log("Image $sha256 not loaded: ${error.message}") },
                 )
             loadingImages.remove(sha256)
+        }
+    }
+
+    private val loadingThumbnails = mutableSetOf<String>()
+
+    /** A thumbnail: from the display copy (loaded, or loaded now, and not kept), made small */
+    private fun loadThumbnail(sha256: String) {
+        if (sha256 in treeUiState.value.thumbnails || !loadingThumbnails.add(sha256)) return
+        viewModelScope.launch {
+            val loaded = treeUiState.value.images[sha256]
+            val bitmap = if (loaded != null) Result.success(loaded) else gateway.media(sha256, MEDIA_DISPLAY)
+                .mapCatching { bytes -> withContext(Dispatchers.Default) { bytes.decodeToImageBitmap() } }
+            bitmap.mapCatching { withContext(Dispatchers.Default) { scaledDown(it) } }.fold(
+                onSuccess = { small ->
+                    treeUiState.update { state ->
+                        val shown = state.person?.media.orEmpty().mapNotNull { it.sha256 }.toSet()
+                        state.copy(thumbnails = state.thumbnails.withRecent(sha256, small, MAX_CACHED_THUMBNAILS, keep = shown))
+                    }
+                },
+                onFailure = { error -> log("Thumbnail $sha256 not loaded: ${error.message}") },
+            )
+            loadingThumbnails.remove(sha256)
         }
     }
 
@@ -727,13 +994,18 @@ class TreeViewModel(
     private fun openMedia(sha256: String) {
         viewModelScope.launch {
             gateway.mediaLink(sha256).fold(
-                onSuccess = { url -> runCatching { openUrl(url) }.onFailure { messages.show(it) } },
+                onSuccess = { url -> urlRequests.open(url) },
                 onFailure = { error -> messages.show(error) },
             )
         }
     }
 
-    private fun reload() {
+    /**
+     * The tree anew, with every editor closed: what they show may have changed. [keep]: the
+     * individual to select again (after an edit conflict); else the first row. Not after an
+     * import, which may give the ids to others.
+     */
+    private fun reload(keep: Int? = null) {
         loadJob?.cancel()   // a newer request overtakes an older one
         treeUiState.update { it.copy(isLoading = true) }
         loadJob = viewModelScope.launch {
@@ -743,13 +1015,17 @@ class TreeViewModel(
                     descendantsExpanded = emptySet()
                     descendantsSelected = null
                     pedigreeExpanded = emptySet()
+                    pickedFile = null
                     val rows = outlineRows(loaded, TreeMode.Descendants, emptySet(), treeUiState.value.nodeText)
                     treeUiState.update {
-                        it.copy(
+                        it.withEditorsClosed().copy(
                             rows = rows, selectedKey = rows.firstOrNull()?.key, mode = TreeMode.Descendants,
                             isLoading = false, pedigreeOf = null, searchResults = null,
                         )
                     }
+                    // The details too, also when the first row has the same id as before
+                    treeLoads.update { it + 1 }
+                    if (keep != null && loaded[keep] != null) reveal(keep)
                 },
                 onFailure = { error ->
                     treeUiState.update { it.copy(isLoading = false) }
@@ -775,7 +1051,7 @@ class TreeViewModel(
         val modeExpanded = if (mode == TreeMode.Descendants) descendantsExpanded else pedigreeExpanded
         val rows = outlineRows(loaded, mode, modeExpanded, nodeText)
         val selected = selectedKey?.takeIf { key -> rows.any { it.key == key } } ?: rows.firstOrNull()?.key
-        val pedigreeOf = (mode as? TreeMode.Pedigree)?.let { loaded[it.individualId]?.name }
+        val pedigreeOf = (mode as? TreeMode.Pedigree)?.let { loaded[it.individualId]?.name?.let(::displayName) }
         treeUiState.update {
             it.copy(rows = rows, mode = mode, nodeText = nodeText, selectedKey = selected, pedigreeOf = pedigreeOf)
         }
@@ -844,11 +1120,37 @@ class TreeViewModel(
         refresh(mode = mode, selectedKey = key)
     }
 
-    /** On every change of the selected individual: the relations at once, the details after a pause */
+    private fun store(write: suspend LocalStorage.() -> Unit) {
+        val storage = storage ?: return
+        viewModelScope.launch { storage.write() }
+    }
+
+    /** Keeps the selected individual, after a pause: browsing with the arrow keys writes once */
+    private fun keepSelection(storage: LocalStorage) {
+        viewModelScope.launch {
+            treeUiState.map { it.selectedRow?.individualId }.distinctUntilChanged().collectLatest { id ->
+                if (id == null) return@collectLatest
+                delay(KEEP_SELECTION_DELAY_MS)
+                storage.set(StorageEntries.INDIVIDUAL, id)
+            }
+        }
+    }
+
+    /**
+     * A save or delete failed: the message, and when the data changed meanwhile (another user, an
+     * import) the tree and the details anew, with the same individual selected
+     */
+    private fun editFailed(error: Throwable) {
+        messages.show(error)
+        if (isEditConflict(error)) reload(keep = treeUiState.value.relations?.individual?.id)
+    }
+
+    /** On every change of the selected individual, and every loaded tree: the relations at once, the details after a pause */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun loadDetailsOfSelection() {
         viewModelScope.launch {
-            treeUiState.map { it.selectedRow?.individualId }.distinctUntilChanged().collectLatest { id ->
+            val selectedId = treeUiState.map { it.selectedRow?.individualId }.distinctUntilChanged()
+            combine(selectedId, treeLoads) { id, _ -> id }.collectLatest { id ->
                 val loaded = genealogy
                 val relations = if (id != null && loaded != null) relations(loaded, id) else null
                 treeUiState.update { it.copy(relations = relations, person = null, isPersonLoading = relations != null) }
@@ -880,9 +1182,27 @@ class TreeViewModel(
             families = families,
             canAddFather = genealogy.birthFamily(id)?.husband == null,
             childrenOfFamily = families.associateWith { f ->
-                genealogy.childrenOf(f).mapNotNull { genealogy[it]?.name?.substringBefore(' ')?.takeIf { n -> n.isNotBlank() } }
+                genealogy.childrenOf(f).mapNotNull { genealogy[it]?.name?.substringBefore(' ')?.takeIf { n -> n.isNotBlank() }?.let(::displayName) }
             },
             canAddMother = genealogy.birthFamily(id)?.wife == null,
         )
     }
+}
+
+/**
+ * This map with [value] at [key], as the most recent, and without the oldest beyond [max] (a map
+ * keeps the order in which keys were added); the keys of [keep] stay whatever their age.
+ */
+fun <K, V> Map<K, V>.withRecent(key: K, value: V, max: Int, keep: Set<K> = emptySet()): Map<K, V> {
+    val all = (this - key) + (key to value)
+    val others = all.keys.filter { it !in keep }
+    val dropped = others.take((others.size - max).coerceAtLeast(0)).toSet()
+    return all.filterKeys { it !in dropped }
+}
+
+/** The display copies on screen: the image in the viewer, and the portrait of the individual shown */
+private fun TreeUiState.shownImages(): Set<String> {
+    val viewed = imageView?.let { view -> person?.media?.firstOrNull { it.id == view.media }?.sha256 }
+    val portrait = person?.let(::portraitOf)?.sha256
+    return setOfNotNull(viewed, portrait)
 }

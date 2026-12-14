@@ -1,5 +1,7 @@
 package org.barend.aitona.media
 
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.await
 import org.barend.aitona.account.Permission
 import org.barend.aitona.account.requirePermission
@@ -13,6 +15,7 @@ import org.barend.aitona.foundation.jsonResponse
 import org.barend.aitona.foundation.nowSeconds
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.requireEnv
+import org.barend.aitona.foundation.requireWithinCallerLimit
 import org.barend.aitona.foundation.tokenMatches
 import org.barend.aitona.importer.Schema
 import org.barend.aitona.person.MEDIA_LINK_EXPIRES_PARAMETER
@@ -23,8 +26,6 @@ import org.barend.aitona.person.MediaLinkRequest
 import org.barend.aitona.person.MediaLinkResponse
 import org.barend.aitona.person.isValidSha256
 import web.http.Response
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 
 // The short-lived links of originals (docs/ACCOUNTS-PLAN.md): a browser cannot send the token, so
 // the URL carries an expiry time and an HMAC of the file and that time, with MEDIA_LINK_SECRET.
@@ -68,6 +69,7 @@ suspend fun hasValidMediaLink(call: Call, sha256: String): Boolean {
 /** POST /media/link: a URL of the original that is valid for MEDIA_LINK_SECONDS. */
 suspend fun handleMediaLink(call: Call): Response {
     requirePermission(call, Permission.VIEW_MEDIA)
+    requireWithinCallerLimit(call, call.env.READ_LIMITER, "READ_LIMITER", "link")
     val request = call.decodeBody<MediaLinkRequest>()
     if (!isValidSha256(request.sha256)) throw ServiceException(ERROR_CODE_GENERAL, "Not found", 404)
     requireDb(call.env).prepare("SELECT id FROM ${Schema.MEDIA.name} WHERE sha256 = ? LIMIT 1")

@@ -58,6 +58,9 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
     internal val familyIds = ids(S.FAM)
     internal val sourceIds = ids(S.SOUR)
     internal val objectIds = ids(S.OBJE)
+
+    /** The individuals that got a portrait (_PRIM Y) in this file: only their first one counts */
+    internal val portraits = HashSet<Int>()
     internal val noteIds = ids(S.NOTE)
     internal val repositoryIds = ids(S.REPO)
 
@@ -111,7 +114,21 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
         interpret()
         deferred.forEach { it() }
         if (base != null) checkReferences() else leaveOutUnknownReferences()
+        numberLinks()
         return ImportResult(db, read.counts, messages.toList(), errors.toList(), newXrefs.toMap())
+    }
+
+    /** The links of notes and citations in the order of the file: seq 1, 2, … per owner */
+    private fun numberLinks() {
+        for (table in S.orderedLinks) {
+            val owner = table.columns[1].name
+            val next = mutableMapOf<Any?, Int>()
+            for (row in db.rows(table)) {
+                val seq = (next[row[owner]] ?: 0) + 1
+                next[row[owner]] = seq
+                row[COLUMN_SEQ] = seq
+            }
+        }
     }
 
     /** Additions: every XREF must be a record of the file or of the database */
@@ -165,10 +182,7 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
                     line.code == "TRLR" -> i
                     line.code.contains('@') && line.afterCode.startsWith("NOTE") && noteIds.isExisting(line.code) ->
                         skipExisting(i)
-                    line.code.contains('@') && line.afterCode.startsWith("NOTE") -> {
-                        interpretNote(line)
-                        i
-                    }
+                    line.code.contains('@') && line.afterCode.startsWith("NOTE") -> interpretNote(line, i)
                     else -> notSupported(i) // SUBM, SUBN, _USER, ...
                 }
             }
@@ -182,12 +196,21 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
         return i
     }
 
-    /** A note record (level 0). Its sub lines are ignored, as in the original. */
-    private fun interpretNote(line: GedcomLine) {
+    /**
+     * A note record (level 0) at [index], with its sources, references, change and _USE, as under
+     * a pointer to it. Returns the index of its last line.
+     */
+    private fun interpretNote(line: GedcomLine, index: Int): Int {
         val id = noteIds.getId(line.code)
         noteIds.define(line.code)
         insertNote(id, line.afterCode.substring(4).trim())
         db.current(S.NOTE)["xref_id"] = storedXref(line.code, "N", id)
+        return ImportInlineNote(this, 0).also { it.record(id) }.run(index)
+    }
+
+    /** _USE of a note, set once all notes are read */
+    internal fun setNoteUseIn(id: Int, value: String?) {
+        deferred += { db.rows(S.NOTE).firstOrNull { it["id"] == id }?.set(COLUMN_USE_IN, value) }
     }
 
     internal fun insertNote(id: Int, text: String) {
@@ -375,6 +398,15 @@ internal abstract class BaseImport(protected val imp: GedcomImporter, protected 
             return
         }
         db.current(table)["gc" + line.code] = line.afterCode
+    }
+
+    /** _USE: where the current record of [table] is used, or not ("fan, -family") */
+    protected fun setUseIn(table: Table, line: GedcomLine) {
+        if (isExistingRow(table)) {
+            index = skipOfExisting(index)
+            return
+        }
+        db.current(table)[COLUMN_USE_IN] = useInValue(line)
     }
 
     /** Additions: the row of an individual or family of the database, which isn't changed */
@@ -621,6 +653,7 @@ internal class ImportEvent(imp: GedcomImporter, startLevel: Int) : BaseImport(im
             }
 
             line.code == "ADOP" -> setField(S.EVEN, line)
+            line.code == "_USE" -> setUseIn(S.EVEN, line)
             line.code == "NOTE" -> interpretNoteLink(line.afterCode, S.LINK_EVEN_NOTE, currentId)
             line.code == "SOUR" -> interpretCitation(line.afterCode, S.LINK_EVEN_CIT, currentId)
             line.code == "OBJE" -> interpretObject(line.afterCode, S.LINK_EVEN_OBJE, currentId)
@@ -645,10 +678,17 @@ internal class ImportInlineNote(imp: GedcomImporter, startLevel: Int) : BaseImpo
         return currentId
     }
 
+    /** The sub lines of the note record [id] */
+    fun record(id: Int) {
+        currentId = id
+    }
+
     override fun interpretLine(line: GedcomLine) {
         when (line.code) {
             "SOUR" -> interpretCitation(line.afterCode, S.LINK_NOTE_CIT, currentId)
             "REFN" -> interpretReference(line.afterCode, S.LINK_NOTE_REFN, currentId)
+            // Also under a pointer to a note record, which may come later in the file
+            "_USE" -> imp.setNoteUseIn(currentId, useInValue(line))
             else -> interpretRest(line, S.NOTE)
         }
     }
@@ -819,7 +859,19 @@ internal class ImportObject(imp: GedcomImporter, startLevel: Int) : BaseImport(i
                 this["xref_id"] = imp.storedXref(code, "O", objectId)
             }
         }
-        if (linkTable != null) link(linkTable, relatedId, "obje_id", objectId)
+        if (linkTable != null) {
+            val row = link(linkTable, relatedId, "obje_id", objectId)
+            if (linkTable === S.LINK_INDI_OBJE) individualLink = row
+        }
+    }
+
+    /** The link of an individual to this object, for _PRIM and _CROP; null for other links */
+    private var individualLink: Row? = null
+
+    /** _PRIM Y: the individual's portrait, the first one of the file when there are more */
+    private fun portrait(link: Row, line: GedcomLine) {
+        val individual = link.int("indi_id") ?: return
+        if (line.afterCode.trim().uppercase().startsWith("Y") && imp.portraits.add(individual)) link["is_portrait"] = 1
     }
 
     override fun interpretLine(line: GedcomLine) {
@@ -847,8 +899,38 @@ internal class ImportObject(imp: GedcomImporter, startLevel: Int) : BaseImport(i
             "NOTE" -> interpretNoteLink(line.afterCode, S.LINK_OBJE_NOTE, currentId)
             "SOUR" -> interpretCitation(line.afterCode, S.LINK_OBJE_CIT, currentId)
             "REFN" -> interpretReference(line.afterCode, S.LINK_OBJE_REFN, currentId)
+            "_PRIM" -> individualLink?.let { portrait(it, line) } ?: run { index = imp.notSupported(index) }
+            "_CROP" -> individualLink?.let { sub(ImportCrop(imp, startLevel + 1, it)) } ?: run { index = imp.notSupported(index) }
             else -> interpretRest(line, S.OBJE)
         }
+    }
+}
+
+/**
+ * _CROP of an individual's link to an object: LEFT, TOP, WIDTH and HEIGHT in percent of the image
+ * (as GEDCOM 7's CROP, but in percent: the pixels are not known), stored relative (0..1). Only a
+ * complete crop within the image is kept.
+ */
+internal class ImportCrop(imp: GedcomImporter, startLevel: Int, private val link: Row) : BaseImport(imp, startLevel) {
+    private val values = HashMap<String, Double>()
+
+    override fun interpretLine(line: GedcomLine) {
+        val value = line.afterCode.trim().toDoubleOrNull()
+        if (line.code in CROP_CODES && value != null && value in 0.0..100.0) values[line.code] = value / 100
+        else imp.warning(line, "Crop")
+        if (values.size == CROP_CODES.size) {
+            val (x, y, w, h) = CROP_CODES.map { values.getValue(it) }
+            if (w > 0 && h > 0 && x + w <= 1.0001 && y + h <= 1.0001) {
+                link["crop_x"] = x
+                link["crop_y"] = y
+                link["crop_w"] = w
+                link["crop_h"] = h
+            }
+        }
+    }
+
+    private companion object {
+        val CROP_CODES = listOf("LEFT", "TOP", "WIDTH", "HEIGHT")
     }
 }
 
@@ -876,11 +958,23 @@ internal class ImportName(imp: GedcomImporter, startLevel: Int) : BaseImport(imp
         when (line.code) {
             "SOUR" -> interpretCitation(line.afterCode, S.LINK_NAME_CIT, currentId)
             "NOTE" -> interpretNoteLink(line.afterCode, S.LINK_NAME_NOTE, currentId)
-            "NPFX", "NSFX", "NICK", "SPFX", "GIVN", "SURN" -> setField(S.NAME, line)
+            "NPFX", "NSFX", "NICK", "SPFX", "GIVN", "SURN", "TYPE" -> setField(S.NAME, line)
+            "_USE" -> setUseIn(S.NAME, line)
             else -> interpretRest(line, S.NAME)
         }
     }
 }
+
+/**
+ * The value of a _USE line as stored: "fan, -family" (as core's parseUseIn and formatUseIn; the
+ * importer stands on its own); words that are not valid are left out
+ */
+internal fun useInValue(line: GedcomLine): String? =
+    line.afterCode.split(',', ' ').map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() && it.length <= 30 && USE_WORD.matches(it) }
+        .distinct().joinToString(", ").ifEmpty { null }
+
+private val USE_WORD = Regex("-?[a-z][a-z0-9_]*")
 
 /** Splits "Johann Sebastian /Bach/" into "Johann Sebastian" and "Bach"; null without slashes. */
 internal fun splitName(fullName: String): Pair<String, String>? {
@@ -1107,6 +1201,7 @@ internal class ImportIndividual(imp: GedcomImporter, startLevel: Int) : BaseImpo
             line.code == "OBJE" -> interpretObject(line.afterCode, S.LINK_INDI_OBJE, indiId)
             line.code == "REFN" -> interpretReference(line.afterCode, S.LINK_INDI_REFN, indiId)
             line.code in setOf("RIN", "SEX", "RESN", "RFN", "AFN") -> setField(S.INDI, line)
+            line.code == "_USE" -> setUseIn(S.INDI, line)
 
             // The families are not read yet; the family records define the relations.
             // These links can contain notes or a pedigree (PEDI).

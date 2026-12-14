@@ -7,8 +7,7 @@ import org.barend.aitona.foundation.ERROR_CODE_PERMISSION
 import org.barend.aitona.foundation.ERROR_CODE_SESSION_EXPIRED
 import org.barend.aitona.foundation.ERROR_CODE_TOKEN_VALIDITY
 import org.barend.aitona.foundation.ServiceException
-import org.barend.aitona.foundation.hasImportToken
-import org.barend.aitona.foundation.isTreePublic
+import org.barend.aitona.foundation.isViewerPublic
 import org.barend.aitona.foundation.nowSeconds
 import org.barend.aitona.foundation.requireDb
 
@@ -44,14 +43,8 @@ suspend fun requirePermission(call: Call, permission: Permission): User {
     return user
 }
 
-/** Reading the tree, its details and its media: a user with [permission] (or anyone, with TREE_PUBLIC). */
+/** Reading the tree, its details and its media: a user with [permission] (or anyone, with VIEWER_PUBLIC). */
 suspend fun requireReader(call: Call, permission: Permission) {
-    if (isTreePublic(call.env)) return
-    requirePermission(call, permission)
-}
-
-/** Changing the data: the CLI with the IMPORT_TOKEN, or a user with [permission]. */
-suspend fun requireImportTokenOr(call: Call, permission: Permission) {
-    if (hasImportToken(call)) return
+    if (isViewerPublic(call.env)) return
     requirePermission(call, permission)
 }

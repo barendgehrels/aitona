@@ -4,6 +4,8 @@ import org.barend.aitona.foundation.ServiceException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AccountTest {
     private fun user(
@@ -52,5 +54,26 @@ class AccountTest {
         // An invited administrator isn't active: blocking them never leaves fewer active ones
         val invited = user(id = 2, isAdmin = true, status = USER_STATUS_INVITED)
         assertEquals(USER_STATUS_BLOCKED, updatedUser(invited, UpdateUserRequest(2, status = USER_STATUS_BLOCKED), 1, activeAdmins = 1).status)
+    }
+
+    @Test
+    fun deletingNeitherOneselfNorTheLastAdministrator() {
+        val admin = user(id = 1, isAdmin = true, status = USER_STATUS_ACTIVE)
+        assertEquals("Not for yourself", deletionProblem(admin, adminId = 1, activeAdmins = 2))
+        assertEquals("The last administrator", deletionProblem(admin, adminId = 3, activeAdmins = 1))
+        assertNull(deletionProblem(admin, adminId = 3, activeAdmins = 2))
+        assertNull(deletionProblem(user(id = 2), adminId = 1, activeAdmins = 1))
+    }
+
+    @Test
+    fun theFirstAdministratorIsTheConfiguredAddress() {
+        val invited = user(id = 2)
+        assertEquals(USER_STATUS_INVITED, asFirstAdmin(invited).status)
+        assertTrue(asFirstAdmin(invited).isAdmin)
+        val blocked = user(id = 2, status = USER_STATUS_BLOCKED, activatedAt = "2026-11-29T11:00:00.000Z")
+        // A blocked one is invited again: only who reads the mailbox gets in
+        assertEquals(USER_STATUS_INVITED, asFirstAdmin(blocked).status)
+        assertEquals(USER_STATUS_ACTIVE, asFirstAdmin(user(id = 2, status = USER_STATUS_ACTIVE)).status)
+        assertEquals("mary.smith", firstAdminName("mary.smith@example.com"))
     }
 }

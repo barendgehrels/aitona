@@ -26,12 +26,16 @@ import org.barend.aitona.foundation.SessionStore
 import org.barend.aitona.info.InfoScreen
 import org.barend.aitona.settings.SettingsScreen
 import org.barend.aitona.tree.TreeGateway
+import org.barend.aitona.tree.treeViewModel
+import org.barend.aitona.foundation.LocalStorage
+import org.barend.aitona.charts.ChartsScreen
 
 /**
  * Both apps: the tree, the documents, the info and the settings, with the navigation between
  * them. Without a session, only the info and the settings, where the user logs in. [tree]
  * differs per app (the Studio can edit); it gets the session, to show menus by permission and
- * to key its state by user.
+ * to key its state by user. In the showcase ([SessionStore.isPublic]) everything without login,
+ * and no account at all.
  */
 @Composable
 fun MainScreen(
@@ -44,7 +48,13 @@ fun MainScreen(
     /** The Reload of the settings, also for the tree */
     refresh: RefreshSignal,
     modifier: Modifier = Modifier,
+    /** To continue where the user was: the tree's place and the chart */
+    storage: LocalStorage? = null,
     accountViewModel: AccountViewModel = viewModel { AccountViewModel(accounts, session, messages) },
+    /** A settings tab for a logged in user, null without one: the Studio's users, for an administrator */
+    users: (Session) -> (@Composable (Modifier) -> Unit)? = { null },
+    /** Beside "Export GEDCOM", for a logged in user: the Studio's import */
+    gedcomActions: @Composable (Session) -> Unit = {},
     tree: @Composable (Session, Modifier) -> Unit,
 ) {
     val isRestored by session.isRestored.collectAsState()
@@ -55,6 +65,8 @@ fun MainScreen(
         return
     }
     val isLoggedIn = current.hasSession
+    val isPublic = session.isPublic
+    val canRead = isLoggedIn || isPublic
     var selected by rememberSaveable { mutableStateOf(Destination.Tree) }
     // Logged in after being logged out: to the tree, not staying on the settings
     var wasLoggedOut by remember { mutableStateOf(false) }
@@ -67,30 +79,41 @@ fun MainScreen(
         }
     }
     // A part that needs a login, without one: the settings, to log in, without forgetting it
-    val active = if (isLoggedIn || !selected.needsLogin) selected else Destination.Settings
+    val active = if (canRead || !selected.needsLogin) selected else Destination.Settings
     // Each part keeps its own state (scrolling, the narrow layout's details) while another is shown
     val saveableState = rememberSaveableStateHolder()
-    AppNavigation(
-        active,
-        onSelect = { selected = it },
-        modifier = modifier,
-        isEnabled = { isLoggedIn || !it.needsLogin },
-    ) { contentModifier ->
-        saveableState.SaveableStateProvider("${active.name}:${current.email}") {
-            when (active) {
-                Destination.Tree -> tree(current, contentModifier)
-                Destination.Documents -> DocumentsScreen(documents, messages, contentModifier, key = "documents:${current.email}", refresh = refresh)
-                Destination.Info -> InfoScreen(contentModifier)
-                Destination.Settings ->
-                    if (!isLoggedIn) {
-                        LoginContent(appTitle, accountUiState, accountViewModel::onAction, contentModifier)
-                    } else {
-                        SettingsScreen(
-                            gateway, messages, contentModifier, key = "settings:${current.email}",
-                            account = { AccountSection(current, accountUiState, accountViewModel::onAction) },
-                            onReload = refresh::request,
-                        )
-                    }
+    // The view models of the user (keyed by email too) end when they log out
+    SessionViewModels(current.email.orEmpty()) {
+        AppNavigation(
+            active,
+            onSelect = { selected = it },
+            modifier = modifier,
+            isEnabled = { canRead || !it.needsLogin },
+        ) { contentModifier ->
+            saveableState.SaveableStateProvider("${active.name}:${current.email}") {
+                when (active) {
+                    Destination.Tree -> tree(current, contentModifier)
+                    Destination.Charts -> ChartsScreen(treeViewModel(gateway, messages, "tree:${current.email}", refresh, storage), contentModifier)
+                    Destination.Documents -> DocumentsScreen(documents, messages, contentModifier, key = "documents:${current.email}", refresh = refresh)
+                    Destination.Info -> InfoScreen(contentModifier)
+                    Destination.Settings ->
+                        if (isPublic) {
+                            SettingsScreen(
+                                gateway, messages, contentModifier, key = "settings:public",
+                                onReload = refresh::request,
+                            )
+                        } else if (!isLoggedIn) {
+                            LoginContent(appTitle, accountUiState, accountViewModel::onAction, contentModifier)
+                        } else {
+                            SettingsScreen(
+                                gateway, messages, contentModifier, key = "settings:${current.email}",
+                                account = { AccountSection(current, accountUiState, accountViewModel::onAction) },
+                                users = users(current),
+                                gedcomActions = { gedcomActions(current) },
+                                onReload = refresh::request,
+                            )
+                        }
+                }
             }
         }
     }

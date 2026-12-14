@@ -1,6 +1,7 @@
 package org.barend.aitona.cli
 
 import kotlinx.serialization.json.Json
+import org.barend.aitona.account.UPLOAD_TOKEN_VARIABLE
 import org.barend.aitona.importer.ImportedDatabase
 import org.barend.aitona.importer.Schema
 import org.barend.aitona.person.MEDIA_FILE_PARAMETER
@@ -22,8 +23,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The environment variable with the service's IMPORT_TOKEN: not an option, so not in the shell history */
-const val TOKEN_VARIABLE = "AITONA_IMPORT_TOKEN"
+/** The environment variable with an upload token (the Studio's settings, "Upload media") */
+const val TOKEN_VARIABLE = UPLOAD_TOKEN_VARIABLE
 
 private const val PARALLEL_UPLOADS = 4
 
@@ -131,6 +132,9 @@ fun uploadMedia(db: ImportedDatabase, gedcom: File, serviceUrl: String, token: S
     return failed.get() == 0
 }
 
+private const val RATE_LIMIT_WAIT_MILLIS = 5_000L
+private const val MAX_RATE_LIMIT_WAITS = 60
+
 private fun upload(client: HttpClient, json: Json, base: String, token: String, media: LocalMedia): MediaUploadResponse {
     val query = "$MEDIA_FILE_PARAMETER=" + URLEncoder.encode(media.file, Charsets.UTF_8)
     val request = HttpRequest.newBuilder(URI("$base/media?$query"))
@@ -139,17 +143,26 @@ private fun upload(client: HttpClient, json: Json, base: String, token: String, 
         .timeout(Duration.ofMinutes(5))
         .POST(HttpRequest.BodyPublishers.ofFile(media.local.toPath()))
         .build()
-    // Once more after a failure: a long run meets a hiccup now and then
+    // Once more after a failure: a long run meets a hiccup now and then. Too many uploads at once
+    // (429, the service's UPLOAD_LIMITER): wait, and try again, for a while
     var last: Exception? = null
-    repeat(2) {
+    var failures = 0
+    var waits = 0
+    while (failures < 2) {
         try {
             val response = client.send(request, HttpResponse.BodyHandlers.ofString())
             if (response.statusCode() == 200) return json.decodeFromString<MediaUploadResponse>(response.body())
             last = IllegalStateException("${response.statusCode()} ${response.body()}")
-            if (response.statusCode() in 400..499) throw last!!
+            if (response.statusCode() == 429 && waits < MAX_RATE_LIMIT_WAITS) {
+                waits++
+                Thread.sleep(RATE_LIMIT_WAIT_MILLIS)
+                continue
+            }
+            if (response.statusCode() in 400..499) throw last
         } catch (e: java.io.IOException) {
             last = e
         }
+        failures++
     }
     throw last!!
 }

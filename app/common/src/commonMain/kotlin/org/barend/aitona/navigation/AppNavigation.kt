@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import org.barend.aitona.foundation.AppIcons
 import org.barend.aitona.foundation.Hint
 import org.barend.aitona.resources.Res
+import org.barend.aitona.resources.nav_charts
 import org.barend.aitona.resources.nav_documents
 import org.barend.aitona.resources.nav_info
 import org.barend.aitona.resources.nav_settings
@@ -29,6 +30,7 @@ import org.jetbrains.compose.resources.stringResource
 /** The parts of the app, in the order of the bar and the rail; the settings log in */
 enum class Destination(val label: StringResource, val icon: ImageVector, val needsLogin: Boolean) {
     Tree(Res.string.nav_tree, AppIcons.Tree, needsLogin = true),
+    Charts(Res.string.nav_charts, AppIcons.Chart, needsLogin = true),
     Documents(Res.string.nav_documents, AppIcons.Documents, needsLogin = true),
     Info(Res.string.nav_info, AppIcons.Info, needsLogin = false),
     Settings(Res.string.nav_settings, AppIcons.Settings, needsLogin = false),

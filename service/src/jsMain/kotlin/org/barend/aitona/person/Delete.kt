@@ -16,10 +16,10 @@ import web.http.Response
 
 /** POST /person/delete with core's DeleteIndividualRequest, for a user with EDIT: a preview, or the delete */
 suspend fun handleDeleteIndividual(call: Call): Response {
-    requirePermission(call, Permission.EDIT)
+    val user = requirePermission(call, Permission.EDIT)
     val request = call.decodeBody<DeleteIndividualRequest>()
     val db = requireDb(call.env)
-    return jsonResponse(deleteIndividual(db, request, changeDate(nowIso())))
+    return jsonResponse(deleteIndividual(db, request, changeDate(nowIso()), user.id))
 }
 
 private external interface CountRow {
@@ -61,8 +61,11 @@ private suspend fun familiesAfter(db: D1Database, individual: Int): List<FamilyA
     }
 }
 
+private fun historyOfDelete(history: History, individual: Int, removed: List<Int>, kept: List<Int>): List<SqlStatement> =
+    listOf(history.deleted(S.INDI, individual)) + removed.map { history.deleted(S.FAM, it) } + kept.map { history.updated(S.FAM, it, "members") }
+
 /** A preview of what goes with the individual, or the delete itself in one transaction */
-internal suspend fun deleteIndividual(db: D1Database, request: DeleteIndividualRequest, changed: String): DeleteIndividualResponse {
+internal suspend fun deleteIndividual(db: D1Database, request: DeleteIndividualRequest, changed: String, userId: Int? = null): DeleteIndividualResponse {
     val individual = request.individual
     partnerFamilies(db, individual) // a 404 for an unknown individual
     val events = ids(db, "SELECT even_id AS id FROM ${S.LINK_INDI_EVEN.name} WHERE indi_id = ?", individual)
@@ -92,7 +95,8 @@ internal suspend fun deleteIndividual(db: D1Database, request: DeleteIndividualR
     ) + unusedStatements() +
         kept.map { SqlStatement("UPDATE ${S.FAM.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, it.id)) } +
         // Who is left of a family that went: their record changed
-        removed.flatMap { family -> family.members.map { SqlStatement("UPDATE ${S.INDI.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, it.indi_id)) } }
+        removed.flatMap { family -> family.members.map { SqlStatement("UPDATE ${S.INDI.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, it.indi_id)) } } +
+        historyOfDelete(History(userId, changed), individual, removed.map { it.id }, kept.map { it.id })
     db.batch(statements.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
     return response
 }

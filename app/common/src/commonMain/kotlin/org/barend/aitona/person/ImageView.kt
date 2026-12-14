@@ -19,6 +19,8 @@ data class ImageView(
     /** The people found to add to the image; null when there is no search */
     val searchResults: List<RelationLink>? = null,
     val isSaving: Boolean = false,
+    /** The crop of the individual's portrait while it is chosen (the Studio); null otherwise */
+    val cropping: Crop? = null,
 )
 
 /** The numbers of the arrows, 1, 2, ..: the people with an arrow, in their order (left to right) */

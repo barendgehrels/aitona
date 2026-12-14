@@ -1,5 +1,7 @@
 package org.barend.aitona.tree
 
+import org.barend.aitona.person.displayName
+
 /** What a node of the tree shows, after the node formatters of the Delphi version. */
 enum class NodeText {
     NAME,
@@ -15,7 +17,7 @@ internal const val UNKNOWN_NAME = "?"
 
 /** The text of an individual's node; [descendants] is needed for [NodeText.DESCENDANTS] only. */
 fun nodeText(individual: TreeIndividual, nodeText: NodeText, descendants: Int = 0): String {
-    val name = individual.name?.takeIf { it.isNotBlank() } ?: UNKNOWN_NAME
+    val name = individual.name?.takeIf { it.isNotBlank() }?.let(::displayName) ?: UNKNOWN_NAME
     val birthYear = sortDateYear(individual.birth?.sortDate)
     val deathYear = sortDateYear(individual.death?.sortDate)
     return when (nodeText) {

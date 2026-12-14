@@ -13,8 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.barend.aitona.foundation.MessageStore
+import org.barend.aitona.foundation.LocalStorage
+import org.barend.aitona.foundation.OpenRequestedUrls
 import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.person.EventEditor
 import org.barend.aitona.person.NamesEditor
@@ -47,6 +47,9 @@ import org.barend.aitona.person.RelativeEditor
 import org.barend.aitona.person.DeleteIndividualDialog
 import org.barend.aitona.person.RelativeKind
 import org.barend.aitona.person.NoteEditor
+import org.barend.aitona.person.NoteItem
+import org.barend.aitona.person.CitationItem
+import org.barend.aitona.person.CitationEditor
 import org.barend.aitona.person.PersonEvents
 import org.barend.aitona.person.PersonHeader
 import org.barend.aitona.person.ImageViewer
@@ -61,7 +64,11 @@ private class Editing(onAction: (TreeAction) -> Unit, canUploadMedia: Boolean) {
     val onDelete: () -> Unit = { onAction(TreeAction.DeleteIndividual) }
     val onEditEvent: (Int) -> Unit = { onAction(TreeAction.EditEvent(it)) }
     val onAddEvent: () -> Unit = { onAction(TreeAction.AddEvent) }
-    val onEditNote: (Int) -> Unit = { onAction(TreeAction.EditNote(it)) }
+    val onEditNote: (NoteItem) -> Unit = { onAction(TreeAction.EditNote(it)) }
+    val onMoveNote: (NoteItem, Boolean) -> Unit = { item, up -> onAction(TreeAction.MoveNote(item, up)) }
+    val onEditCitation: (CitationItem) -> Unit = { onAction(TreeAction.EditCitation(it)) }
+    val onMoveCitation: (CitationItem, Boolean) -> Unit = { item, up -> onAction(TreeAction.MoveCitation(item, up)) }
+    val onAddCitation: () -> Unit = { onAction(TreeAction.AddCitation) }
     val onAddNote: () -> Unit = { onAction(TreeAction.AddNote) }
     val onEditMedia: (Int) -> Unit = { onAction(TreeAction.EditMedia(it)) }
     val onAddMedia: (() -> Unit)? = if (canUploadMedia) ({ onAction(TreeAction.AddMedia) }) else null
@@ -95,12 +102,23 @@ private fun Splitter(onDrag: (Dp) -> Unit) {
     }
 }
 
+/** The tree's view model of [key]: the tree screen and the charts share it, and so the loaded tree and the selection */
+@Composable
+fun treeViewModel(
+    gateway: TreeGateway,
+    messages: MessageStore,
+    key: String?,
+    refresh: RefreshSignal? = null,
+    storage: LocalStorage? = null,
+): TreeViewModel = viewModel(key = key) {
+    TreeViewModel(gateway, messages, refresh = refresh, storage = storage)
+}
+
 @Composable
 fun TreeScreen(
     gateway: TreeGateway,
     messages: MessageStore,
     modifier: Modifier = Modifier,
-    uriHandler: UriHandler = LocalUriHandler.current,
     /** One view model per key, such as per user: another user gets the tree loaded anew */
     key: String? = null,
     /** The Studio, for a user with EDIT: the details can be changed */
@@ -109,11 +127,12 @@ fun TreeScreen(
     canUploadMedia: Boolean = false,
     /** The Reload of the settings */
     refresh: RefreshSignal? = null,
-    viewModel: TreeViewModel = viewModel(key = key) {
-        TreeViewModel(gateway, messages, openUrl = { uriHandler.openUri(it) }, refresh = refresh)
-    },
+    /** To continue where the user was */
+    storage: LocalStorage? = null,
+    viewModel: TreeViewModel = treeViewModel(gateway, messages, key, refresh, storage),
 ) {
     val uiState by viewModel.treeUiState.collectAsState()
+    OpenRequestedUrls(viewModel.urlRequests, messages)
     TreeScreenContent(uiState, onAction = viewModel::onAction, modifier = modifier, canEdit = canEdit, canUploadMedia = canUploadMedia)
 }
 
@@ -144,11 +163,21 @@ fun TreeScreenContent(
     val noteDraft = uiState.noteDraft
     if (noteDraft != null && relations != null) {
         NoteEditor(
-            noteDraft, relations, uiState.isSavingNote,
+            noteDraft, relations, uiState.person, uiState.isSavingNote,
             onChange = { onAction(TreeAction.ChangeNote(it)) },
             onSave = { onAction(TreeAction.SaveNote) },
             onDelete = { onAction(TreeAction.DeleteNote) },
             onCancel = { onAction(TreeAction.CancelNote) },
+        )
+    }
+    val citationDraft = uiState.citationDraft
+    if (citationDraft != null && relations != null) {
+        CitationEditor(
+            citationDraft, relations, uiState.person, uiState.sources, uiState.isSavingCitation,
+            onChange = { onAction(TreeAction.ChangeCitation(it)) },
+            onSave = { onAction(TreeAction.SaveCitation) },
+            onDelete = { onAction(TreeAction.DeleteCitation) },
+            onCancel = { onAction(TreeAction.CancelCitation) },
         )
     }
     uiState.deleteConfirmation?.let { confirmation ->
@@ -205,7 +234,7 @@ private fun WideLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, scr
             return@Row
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete)
+            PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete, images = uiState.images, onAction = onAction)
             HorizontalDivider()
             PersonEvents(
                 relations, uiState.person, Modifier.weight(0.55f).verticalScroll(rememberScrollState()),
@@ -213,11 +242,12 @@ private fun WideLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, scr
             )
             HorizontalDivider()
             PersonNotesAndMedia(
-                relations, uiState.person, uiState.images, onAction,
+                relations, uiState.person, uiState.thumbnails, onAction,
                 modifier = Modifier.weight(0.45f),
                 contentModifier = Modifier.verticalScroll(rememberScrollState()),
-                onEditNote = editing?.onEditNote, onAddNote = editing?.onAddNote,
+                onEditNote = editing?.onEditNote, onMoveNote = editing?.onMoveNote, onAddNote = editing?.onAddNote,
                 onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia,
+                onEditCitation = editing?.onEditCitation, onMoveCitation = editing?.onMoveCitation, onAddCitation = editing?.onAddCitation,
             )
         }
         VerticalDivider()
@@ -252,13 +282,14 @@ private fun NarrowLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, e
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TextButton(onClick = { showDetails = false }) { Text(stringResource(Res.string.tree_back)) }
-        PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete)
+        PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete, images = uiState.images, onAction = onAction)
         HorizontalDivider()
         PersonEvents(relations, uiState.person, onEditEvent = editing?.onEditEvent, onAddEvent = editing?.onAddEvent)
         PersonNotesAndMedia(
-            relations, uiState.person, uiState.images, onAction,
-            onEditNote = editing?.onEditNote, onAddNote = editing?.onAddNote,
+            relations, uiState.person, uiState.thumbnails, onAction,
+            onEditNote = editing?.onEditNote, onMoveNote = editing?.onMoveNote, onAddNote = editing?.onAddNote,
             onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia,
+            onEditCitation = editing?.onEditCitation, onMoveCitation = editing?.onMoveCitation, onAddCitation = editing?.onAddCitation,
         )
         for (section in relationSections(relations)) {
             HorizontalDivider()

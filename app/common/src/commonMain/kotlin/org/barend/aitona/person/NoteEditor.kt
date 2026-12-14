@@ -1,10 +1,12 @@
 package org.barend.aitona.person
 
 import org.barend.aitona.resources.Res
+import org.barend.aitona.foundation.text
 import org.barend.aitona.resources.button_cancel
 import org.barend.aitona.resources.button_save
 import org.barend.aitona.resources.button_delete
 import org.barend.aitona.resources.label_for
+import org.barend.aitona.resources.name_label
 import org.barend.aitona.resources.note_new
 import org.barend.aitona.resources.note_title
 import org.barend.aitona.resources.note_shared
@@ -39,11 +41,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.barend.aitona.tree.Relations
 
-/** One note: its text, for the individual or one of their families; saved or deleted on its own */
+/** One note: its text, for the individual or one of their families, names or events; saved or deleted on its own */
 @Composable
 fun NoteEditor(
     draft: NoteDraft,
     relations: Relations,
+    person: PersonResponse?,
     isSaving: Boolean,
     onChange: (NoteDraft) -> Unit,
     onSave: () -> Unit,
@@ -55,17 +58,18 @@ fun NoteEditor(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(if (draft.isNew) Res.string.note_new else Res.string.note_title), style = MaterialTheme.typography.titleLarge)
                 val enabled = !isSaving
-                if (draft.isNew && relations.families.isNotEmpty()) {
+                val targets = person?.let { noteTargets(it, relations.families) }.orEmpty()
+                if (draft.isNew && targets.size > 1) {
                     Choice(
                         label = stringResource(Res.string.label_for),
-                        selected = ownerText(draft.family, relations),
-                        options = listOf<Int?>(null) + relations.families,
-                        text = { ownerText(it, relations) },
-                        onSelect = { onChange(draft.copy(family = it)) },
+                        selected = noteTargetText(draft.target, relations, person),
+                        options = targets,
+                        text = { noteTargetText(it, relations, person) },
+                        onSelect = { onChange(draft.copy(target = it)) },
                         enabled = enabled,
                     )
-                } else if (draft.family != null) {
-                    Text(ownerText(draft.family, relations), style = MaterialTheme.typography.bodyMedium)
+                } else if (draft.target != NoteTarget()) {
+                    Text(noteTargetText(draft.target, relations, person), style = MaterialTheme.typography.bodyMedium)
                 }
                 OutlinedTextField(
                     draft.text, { onChange(draft.copy(text = it)) },
@@ -98,4 +102,18 @@ fun NoteEditor(
             }
         }
     }
+}
+
+/** Whom a note belongs to, in words: the individual, a family, "Name: …" or an event with its date */
+@Composable
+internal fun noteTargetText(target: NoteTarget, relations: Relations, person: PersonResponse?): String {
+    target.name?.let { id ->
+        val name = person?.names?.firstOrNull { it.id == id } ?: return "?"
+        return stringResource(Res.string.name_label, nameLabel(name).text(), fullName(name))
+    }
+    target.event?.let { id ->
+        val event = person?.events?.firstOrNull { it.id == id } ?: return "?"
+        return listOf(eventTitle(event).text(), eventWhenAndWhere(event)).filter { it.isNotEmpty() }.joinToString(", ")
+    }
+    return ownerText(target.family, relations)
 }

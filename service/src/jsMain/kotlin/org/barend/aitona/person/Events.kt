@@ -11,6 +11,7 @@ import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.decodeBody
 import org.barend.aitona.foundation.nowIso
 import org.barend.aitona.foundation.requireDb
+import org.barend.aitona.importer.COLUMN_USE_IN
 import org.barend.aitona.importer.GedcomDate
 import org.barend.aitona.importer.dateAgeToSortDate
 import org.barend.aitona.importer.gedcomDateToSortDate
@@ -21,19 +22,19 @@ import web.http.Response
 
 /** POST /person/event with core's EventRequest, for a user with EDIT: a new event, or a change of one */
 suspend fun handleSaveEvent(call: Call): Response {
-    requirePermission(call, Permission.EDIT)
+    val user = requirePermission(call, Permission.EDIT)
     val request = call.decodeBody<EventRequest>()
     val db = requireDb(call.env)
-    saveEvent(db, request, changeDate(nowIso()))
+    saveEvent(db, request, changeDate(nowIso()), user.id)
     return personResponse(db, request.individual)
 }
 
 /** POST /person/event/delete with core's DeleteEventRequest, for a user with EDIT */
 suspend fun handleDeleteEvent(call: Call): Response {
-    requirePermission(call, Permission.EDIT)
+    val user = requirePermission(call, Permission.EDIT)
     val request = call.decodeBody<DeleteEventRequest>()
     val db = requireDb(call.env)
-    deleteEvent(db, request, changeDate(nowIso()))
+    deleteEvent(db, request, changeDate(nowIso()), user.id)
     return personResponse(db, request.individual)
 }
 
@@ -75,6 +76,17 @@ private external interface DateRow {
     val gcDate: String?
 }
 
+private external interface StoredEventRow {
+    val code: String?
+    val attribute: String?
+    val gcTYPE: String?
+    val gcDate: String?
+    val gcPLAC: String?
+    val gcAge: String?
+    val gcCAUS: String?
+    val use_in: String?
+}
+
 internal suspend fun ids(db: D1Database, sql: String, vararg args: Any?): List<Int> =
     db.prepare(sql).bind(*args).all<IdRow>().await().results.map { it.id }
 
@@ -91,7 +103,7 @@ internal suspend fun partnerFamilies(db: D1Database, individual: Int): List<Int>
 }
 
 /** Who [event] belongs to: [individual] or one of [families]; a 409 when neither (deleted, or of someone else) */
-private suspend fun ownerOf(db: D1Database, event: Int, individual: Int, families: List<Int>): Owner {
+internal suspend fun eventOwnerOf(db: D1Database, event: Int, individual: Int, families: List<Int>): Owner {
     if (ids(db, "SELECT even_id AS id FROM ${S.LINK_INDI_EVEN.name} WHERE indi_id = ? AND even_id = ?", individual, event).isNotEmpty()) {
         return Owner(individual, null)
     }
@@ -100,13 +112,13 @@ private suspend fun ownerOf(db: D1Database, event: Int, individual: Int, familie
     return Owner(individual, family)
 }
 
-internal suspend fun saveEvent(db: D1Database, request: EventRequest, changed: String) {
+internal suspend fun saveEvent(db: D1Database, request: EventRequest, changed: String, userId: Int? = null) {
     val edit = request.event
     val families = partnerFamilies(db, request.individual)
     val id = edit.id
     val family = edit.family
     val owner = when {
-        id != null -> ownerOf(db, id, request.individual, families)
+        id != null -> eventOwnerOf(db, id, request.individual, families)
         family != null -> if (family in families) Owner(request.individual, family) else conflict()
         else -> Owner(request.individual, null)
     }
@@ -129,16 +141,39 @@ internal suspend fun saveEvent(db: D1Database, request: EventRequest, changed: S
     } else {
         null
     }
-    val statements = eventStatements(owner, id, fields, birth ?: GedcomDate.NONE, changed)
+    val useIn = useInStatement(S.EVEN, id, edit.useIn)
+    val history = History(userId, changed)
+    val historyRow = if (id == null) {
+        history.inserted(S.EVEN, eventChanges(null, fields, useIn != null))
+    } else {
+        val old = db.prepare("SELECT code, attribute, gcTYPE, gcDate, gcPLAC, gcAge, gcCAUS, $COLUMN_USE_IN FROM ${S.EVEN.name} WHERE id = ?")
+            .bind(id).first<StoredEventRow>().await()
+        val oldUseIn = old?.use_in?.let { formatUseIn(parseUseIn(it)) }.orEmpty()
+        eventChanges(old, fields, edit.useIn != null && formatUseIn(parseUseIn(edit.useIn.orEmpty())) != oldUseIn)
+            ?.let { history.updated(S.EVEN, id, it) }
+    }
+    val statements = eventStatements(owner, id, fields, birth ?: GedcomDate.NONE, changed) + listOfNotNull(useIn, historyRow)
     db.batch(statements.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
 }
 
-internal suspend fun deleteEvent(db: D1Database, request: DeleteEventRequest, changed: String) {
+internal suspend fun deleteEvent(db: D1Database, request: DeleteEventRequest, changed: String, userId: Int? = null) {
     val families = partnerFamilies(db, request.individual)
-    val owner = ownerOf(db, request.event, request.individual, families)
-    val statements = eventDeleteStatements(owner, request.event, changed)
+    val owner = eventOwnerOf(db, request.event, request.individual, families)
+    val statements = eventDeleteStatements(owner, request.event, changed) + History(userId, changed).deleted(S.EVEN, request.event)
     db.batch(statements.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
 }
+
+/** The fields of [fields] that differ from [old] (for a new event: those it has) */
+private fun eventChanges(old: StoredEventRow?, fields: EventFields, useInChanged: Boolean): String? = changedFields(
+    "code" to (old != null && old.code != fields.code),
+    "attribute" to (old?.attribute.orNone() != fields.attribute),
+    "type" to (old?.gcTYPE.orNone() != fields.type),
+    "date" to (old?.gcDate.orNone() != fields.date),
+    "place" to (old?.gcPLAC.orNone() != fields.place),
+    "age" to (old?.gcAge.orNone() != fields.age),
+    "cause" to (old?.gcCAUS.orNone() != fields.cause),
+    COLUMN_USE_IN to useInChanged,
+)
 
 /** The checked fields of an event; null is no value */
 internal data class EventFields(

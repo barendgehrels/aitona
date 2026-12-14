@@ -68,6 +68,7 @@ class AccessTokenTest {
         assertEquals("invalid sub", reason(signed("""{"iss":"aitona","sub":"x","iat":$now,"exp":${now + 60}}""")))
         assertEquals("invalid sub", reason(signed("""{"iss":"aitona","sub":"0","iat":$now,"exp":${now + 60}}""")))
         assertEquals("issued in the future", reason(signed("""{"iss":"aitona","sub":"1","iat":${now + 600},"exp":${now + 900}}""")))
+        assertEquals("valid too long", reason(signed("""{"iss":"aitona","sub":"1","iat":$now,"exp":${now + ACCESS_TOKEN_SECONDS + 1}}""")))
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.barend.aitona.foundation.Call
 import org.barend.aitona.foundation.headersOf
 import org.barend.aitona.foundation.nowIso
 import org.barend.aitona.foundation.requireDb
+import org.barend.aitona.foundation.requireWithinCallerLimit
 import org.barend.aitona.importer.EXPORTED_TABLES
 import org.barend.aitona.importer.ExportOptions
 import org.barend.aitona.importer.GedcomExporter
@@ -23,9 +24,10 @@ import web.http.ResponseInit
 /** The media type of GEDCOM files, as FamilySearch registered it */
 private const val GEDCOM_CONTENT_TYPE = "text/vnd.familysearch.gedcom; charset=utf-8"
 
-/** GET /export: the whole tree as a GEDCOM file, for a user with VIEW (as /tree) */
+/** GET /export: the whole tree as a GEDCOM file, for a user with VIEW (as /tree); it reads every row, so seldom */
 suspend fun handleExport(call: Call): Response {
     requireReader(call, Permission.VIEW)
+    requireWithinCallerLimit(call, call.env.EXPORT_LIMITER, "EXPORT_LIMITER", "export")
     val isoDate = nowIso().take(10)
     val fileName = exportFileName(isoDate)
     val text = exportGedcom(requireDb(call.env), isoDate, fileName)

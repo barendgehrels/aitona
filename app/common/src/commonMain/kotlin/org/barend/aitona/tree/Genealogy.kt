@@ -1,5 +1,10 @@
 package org.barend.aitona.tree
 
+import org.barend.aitona.person.displayName
+import org.barend.aitona.person.isLeftOutOf
+import org.barend.aitona.person.isUsedIn
+import org.barend.aitona.person.parseUseIn
+
 /**
  * The family tree as the app uses it: individuals and their relations, built once from the
  * service's [TreeResponse].
@@ -33,10 +38,35 @@ class Genealogy(private val response: TreeResponse) {
         response.copy(individuals = response.individuals.map { if (it.id == id) it.copy(birth = birth, death = death) else it }),
     )
 
-    /** The same tree, with another main name for [id] (after an edit) */
-    fun renamed(id: Int, name: String?, surname: String?): Genealogy = Genealogy(
-        response.copy(individuals = response.individuals.map { if (it.id == id) it.copy(name = name, surname = surname) else it }),
-    )
+    /** The same tree, with another portrait for [id] (after an edit) */
+    fun withPortrait(id: Int, portrait: TreePortrait?): Genealogy =
+        if (this[id]?.portrait == portrait) this
+        else Genealogy(response.copy(individuals = response.individuals.map { if (it.id == id) it.copy(portrait = portrait) else it }))
+
+    /** The same tree, with another main name for [id], and where they and their names are used (after an edit) */
+    fun renamed(id: Int, name: String?, surname: String?, useIn: String? = this[id]?.useIn, names: List<TreeName> = this[id]?.names.orEmpty()): Genealogy =
+        Genealogy(
+            response.copy(
+                individuals = response.individuals.map {
+                    if (it.id == id) it.copy(name = name, surname = surname, useIn = useIn, names = names) else it
+                },
+            ),
+        )
+
+    /**
+     * The tree as [output] (such as the family chart) shows it: everyone by the name checked for
+     * it, else the main name, and without those left out of it ("-family"), except [rootId].
+     * Their relatives stay: the children of a left-out partner hang from the other parent.
+     */
+    fun shownIn(output: String, rootId: Int): Genealogy {
+        if (response.individuals.none { it.useIn != null || it.names.isNotEmpty() }) return this
+        val shown = response.individuals.mapNotNull { individual ->
+            if (individual.id != rootId && parseUseIn(individual.useIn).isLeftOutOf(output)) return@mapNotNull null
+            val checked = individual.names.firstOrNull { parseUseIn(it.useIn).isUsedIn(output) }
+            if (checked == null) individual else individual.copy(name = checked.name, surname = checked.surname)
+        }
+        return Genealogy(response.copy(individuals = shown))
+    }
 
     /** The same tree, with a new individual and a new or changed family (after adding a relative) */
     fun withRelative(added: TreeIndividual, family: TreeFamily): Genealogy = Genealogy(
@@ -188,8 +218,8 @@ class Genealogy(private val response: TreeResponse) {
     }
 
     private val byName: Comparator<Int> = compareBy<Int>(
-        { individuals[it]?.surname.orEmpty().lowercase() },
-        { individuals[it]?.name.orEmpty().lowercase() },
+        { displayName(individuals[it]?.surname.orEmpty()).lowercase() },
+        { displayName(individuals[it]?.name.orEmpty()).lowercase() },
         { it },
     )
 }

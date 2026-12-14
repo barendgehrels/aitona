@@ -1,62 +1,84 @@
-# The Aitona service: a Kotlin/JS worker, with one family tree in its D1 database.
+# The Aitona service: a Kotlin/JS worker, with one family tree in its D1 database. Deployed, the
+# same worker also serves the tree's web apps: the Viewer at /, the Studio at /studio/.
 # Copy this file to wrangler.toml (in .gitignore) and fill in the <placeholders>.
-# Build first with ./gradlew :service:build
+#
+# The top level is local development (npx wrangler dev; the web apps then run from Gradle). Each
+# deployed tree is an environment below, with its own worker, D1 database and R2 bucket: here
+# "bach" (a showcase: a public Viewer, a Studio behind a login) and "family" (private, by
+# invitation). Rename and add as needed; the names are also the argument of scripts/deploy.sh. Wrangler doesn't pass [vars] and bindings down to an environment: each
+# repeats them.
+#
+# Build first with ./gradlew :service:build. Locally:
 #   npx wrangler d1 migrations apply aitona --local    (once, and after a new migration)
-#   npx wrangler dev        (local, with service/.env for the secrets)
-#   npx wrangler deploy
-# The first deploy, in this order:
-#   1. npx wrangler d1 migrations apply aitona --remote
-#   2. npx wrangler secret put for IMPORT_TOKEN, TOKEN_SECRET, MEDIA_LINK_SECRET, RESEND_API_KEY
-#   3. The domain of MAIL_FROM verified in Resend (its DNS records), and PUBLIC_URL set below
-#   4. npx wrangler deploy
+#   npx wrangler dev        (with service/.env for the secrets)
+# A deploy: scripts/deploy.sh <tree> (builds the service and both web apps, applies the
+# migrations, then npx wrangler deploy --env <tree>).
+# The first deploy of a tree, in this order (from service/):
+#   1. npx wrangler d1 create aitona-<tree>    (its id in the environment's [[d1_databases]])
+#      npx wrangler r2 bucket create aitona-<tree>-media
+#   2. npx wrangler secret put <NAME> --env <tree>, for each secret below
+#   3. With accounts: the domain of MAIL_FROM verified in Resend (its DNS records), and WORKER_URL
+#   4. scripts/deploy.sh <tree>
 #   5. Before anyone chooses a password: on the Free plan, check that /invite/accept and /login
 #      stay within the CPU limit (PASSWORD_ITERATIONS below)
-#   6. The first administrator: POST /users/invite with the IMPORT_TOKEN (README.md, "Accounts")
-name = "aitona-service-<random-suffix>"   # a random suffix: the workers.dev address is public
+#   6. The first administrator: the login screen of the app offers to send the invite to
+#      FIRST_ADMIN_EMAIL; then the data: "Import GEDCOM" in the Studio's settings (or
+#      data/sample/import_all.sh), and the media with an upload token (README.md, "Accounts")
+name = "aitona-service-local"
 main = "index.js"
 compatibility_date = "2026-06-16"
 minify = true                # less code to parse at each cold start
 upload_source_maps = true    # readable stack traces in Cloudflare's logs despite minify
 
 [vars]
-# The web apps' origins, comma-separated, for CORS. http://localhost:8080 (the local web app) is
-# always allowed.
+# Other web apps' origins, comma-separated, for CORS. The worker's own address (the web apps it
+# serves) and http://localhost:8080 (the local web app) are always allowed.
 ALLOWED_ORIGIN = ""
-# "true": the tree, its details and its media for anyone, without logging in; changing the
-# data still needs the IMPORT_TOKEN or a user with permission. Only for public data: the Bach
-# sample, locally or as a demo Worker with its own D1 and R2. Never with the family's data.
-TREE_PUBLIC = "false"
-# The worker's own address, for the links in the emails (locally http://localhost:8787).
-PUBLIC_URL = "https://<worker-address>"
+# "true": a showcase. The Viewer needs no login: anyone reads the tree, its details, its media,
+# its documents and its export. The Studio is as for any tree: an administrator, invites, and
+# changing the data needs a user with permission. Only for public data, never with the family's
+# data. scripts/deploy.sh builds the Viewer to match (README.md, "Showcase").
+VIEWER_PUBLIC = "false"
+# The administrator's address: while there is no active administrator (a new tree, or every one
+# blocked), the login screen offers to send the invite there. Never an address a visitor types.
+FIRST_ADMIN_EMAIL = "admin@example.com"
+# The worker's own address: the only address of a tree. The links in the emails go there, and
+# scripts/deploy.sh builds the web apps to call the service there.
+WORKER_URL = "http://localhost:8787"
 # The name in the emails and on the password pages.
-SITE_NAME = "Stamboom <family>"
-# The sender of the emails, on a domain verified in Resend.
-MAIL_FROM = "Stamboom FAMILY <stamboom@VERIFIED-DOMAIN>"
-# The web app, linked from the password pages after choosing a password. Optional.
-APP_URL = ""
+SITE_NAME = "Family tree <tree>"
+# The sender of the emails, on a domain verified in Resend. Locally, without RESEND_API_KEY, the
+# emails go to the log.
+MAIL_FROM = "Family tree <tree@<verified-domain>>"
+# The Studio, linked from the password pages after choosing a password. Optional: by default
+# WORKER_URL/studio/, where the worker serves it (none locally). Set it only for a Studio elsewhere.
+STUDIO_URL = ""
 # PBKDF2 iterations of new password hashes: 100000 (the most Workers allow) unless the Free
 # plan's CPU limit cuts /login off; then lower for a while, at least 10000. Optional. A login
 # checks a password with the iterations of its own hash: lowering this helps existing users only
 # after they chose a new password, so settle it before anyone chooses one.
 # PASSWORD_ITERATIONS = "100000"
+# "true": an import may replace all data, also when the database already has individuals. Without
+# it (the default), only the first import replaces (into an empty database); after that only
+# additions are accepted, so nobody replaces everyone's edits by accident. Set it for a fresh
+# start, import, and remove it again (in the Cloudflare dashboard, or here and deploy). Optional.
+# ALLOW_REPLACING_IMPORT = "true"
 
-# Secrets (npx wrangler secret put NAME; locally in service/.env):
-#   IMPORT_TOKEN: the bearer token of the CLI (POST /import, POST /media, POST /media/missing,
-#     and POST /users/invite for the first administrator)
+# Secrets (npx wrangler secret put NAME --env <tree>; locally in service/.env):
+#   MEDIA_LINK_SECRET: signs the 5-minute links of originals and documents (openssl rand -base64 32)
+# With accounts also:
 #   TOKEN_SECRET: signs the access tokens (openssl rand -base64 32). To rotate: the old one
 #     in TOKEN_SECRET_PREVIOUS for an hour, then remove that
 #   RESEND_API_KEY: sends the invite and password emails
-#   MEDIA_LINK_SECRET: signs the 5-minute links of originals (openssl rand -base64 32)
 
 [[d1_databases]]
 binding = "DB"
 database_name = "aitona"
-database_id = "<d1-database-id>"   # npx wrangler d1 create aitona
+database_id = "local"       # locally any id
 migrations_dir = "migrations"
 
 # The media files (photos, documents): private, reached only through this worker, which checks
-# who may read them. Never enable public access (r2.dev or a custom domain) on this bucket.
-#   npx wrangler r2 bucket create aitona-media      (locally, wrangler dev simulates it)
+# who may read them. Never enable public access (r2.dev or a custom domain) on a bucket.
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "aitona-media"
@@ -67,9 +89,9 @@ bucket_name = "aitona-media"
 binding = "IMAGES"
 
 # Rate limits; the period can only be 10 or 60 seconds. The namespace ids are unique in the
-# Cloudflare account.
+# Cloudflare account: each environment has its own. A missing one makes its endpoints answer 503.
 [[ratelimits]]
-name = "LOGIN_LIMITER"       # /login and /change_password per IP and per address, the links per IP
+name = "LOGIN_LIMITER"       # /login per IP and per address, /change_password per user, the links per IP
 namespace_id = "2001"
 simple = { limit = 10, period = 60 }
 
@@ -79,6 +101,147 @@ namespace_id = "2002"
 simple = { limit = 3, period = 60 }
 
 [[ratelimits]]
-name = "MAIL_LIMITER"        # all emails of the service together: the Resend quota
+name = "MAIL_LIMITER"        # the emails (the Resend quota): the resets, and the invites apart
 namespace_id = "2003"
 simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "READ_LIMITER"        # /tree and the links of originals and documents, per user (else IP)
+namespace_id = "2004"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "UPLOAD_LIMITER"      # media uploads per user (the CLI too: it waits and tries again)
+namespace_id = "2005"
+simple = { limit = 10, period = 10 }
+
+[[ratelimits]]
+name = "EXPORT_LIMITER"      # /export (the whole tree as GEDCOM) per user (else IP)
+namespace_id = "2006"
+simple = { limit = 2, period = 60 }
+
+
+# ---- bach: a showcase: a public Viewer, a Studio behind a login -----------------------------
+[env.bach]
+name = "aitona-bach"
+workers_dev = true
+# An own domain, later: Cloudflare makes its DNS record and certificate at the first deploy
+# (don't make a DNS record of that name yourself). The workers.dev address stays.
+# routes = [{ pattern = "<domain>", custom_domain = true }]
+
+# The web apps, put together by scripts/deploy.sh: the Viewer at /, the Studio at /studio/. A
+# request that is no file goes to the service. One folder for all trees: deploy.sh builds and
+# deploys in one go.
+[env.bach.assets]
+directory = "./build/site"
+
+[env.bach.vars]
+ALLOWED_ORIGIN = ""
+VIEWER_PUBLIC = "true"
+WORKER_URL = "https://<bach-address>"
+FIRST_ADMIN_EMAIL = "<administrator-address>"
+SITE_NAME = "Bach Family Tree"
+MAIL_FROM = "Bach Family Tree <bach@<verified-domain>>"
+
+[[env.bach.d1_databases]]
+binding = "DB"
+database_name = "aitona-bach"
+database_id = "<d1-database-id>"
+migrations_dir = "migrations"
+
+[[env.bach.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "aitona-bach-media"
+
+[env.bach.images]
+binding = "IMAGES"
+
+[[env.bach.ratelimits]]
+name = "LOGIN_LIMITER"
+namespace_id = "2101"
+simple = { limit = 10, period = 60 }
+
+[[env.bach.ratelimits]]
+name = "ACCOUNT_LIMITER"
+namespace_id = "2102"
+simple = { limit = 3, period = 60 }
+
+[[env.bach.ratelimits]]
+name = "MAIL_LIMITER"
+namespace_id = "2103"
+simple = { limit = 10, period = 60 }
+
+[[env.bach.ratelimits]]
+name = "READ_LIMITER"
+namespace_id = "2104"
+simple = { limit = 30, period = 60 }
+
+[[env.bach.ratelimits]]
+name = "UPLOAD_LIMITER"
+namespace_id = "2105"
+simple = { limit = 10, period = 10 }
+
+[[env.bach.ratelimits]]
+name = "EXPORT_LIMITER"
+namespace_id = "2106"
+simple = { limit = 2, period = 60 }
+
+
+# ---- family: private, by invitation ---------------------------------------------------------
+[env.family]
+name = "aitona-family-<random-suffix>"   # a random suffix: the workers.dev address is public
+workers_dev = true
+
+[env.family.assets]
+directory = "./build/site"
+
+[env.family.vars]
+ALLOWED_ORIGIN = ""
+VIEWER_PUBLIC = "false"
+WORKER_URL = "https://<family-address>"
+FIRST_ADMIN_EMAIL = "<administrator-address>"
+SITE_NAME = "<family> Family Tree"
+MAIL_FROM = "<family> Family Tree <tree@<verified-domain>>"
+
+[[env.family.d1_databases]]
+binding = "DB"
+database_name = "aitona-family"
+database_id = "<d1-database-id>"
+migrations_dir = "migrations"
+
+[[env.family.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "aitona-family-media"
+
+[env.family.images]
+binding = "IMAGES"
+
+[[env.family.ratelimits]]
+name = "LOGIN_LIMITER"
+namespace_id = "2201"
+simple = { limit = 10, period = 60 }
+
+[[env.family.ratelimits]]
+name = "ACCOUNT_LIMITER"
+namespace_id = "2202"
+simple = { limit = 3, period = 60 }
+
+[[env.family.ratelimits]]
+name = "MAIL_LIMITER"
+namespace_id = "2203"
+simple = { limit = 10, period = 60 }
+
+[[env.family.ratelimits]]
+name = "READ_LIMITER"
+namespace_id = "2204"
+simple = { limit = 30, period = 60 }
+
+[[env.family.ratelimits]]
+name = "UPLOAD_LIMITER"
+namespace_id = "2205"
+simple = { limit = 10, period = 10 }
+
+[[env.family.ratelimits]]
+name = "EXPORT_LIMITER"
+namespace_id = "2206"
+simple = { limit = 2, period = 60 }

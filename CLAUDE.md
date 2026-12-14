@@ -1,5 +1,11 @@
 # Aitona
 
+## Only English terminology
+
+This is open source and must be understandable for non-Dutch speakers. Use English terms in
+code, comments, tests, docs and examples: for example `PedigreeChart` instead of
+`Kwartierstaat`. Only the Dutch translations (`values-nl`, `texts/nl.json`) are in Dutch.
+
 ## No personal information in git
 
 This repository must never contain personal information: not in code, comments, tests, docs,

@@ -7,6 +7,7 @@ import org.barend.aitona.cloudflare.D1Database
 import org.barend.aitona.foundation.Call
 import org.barend.aitona.foundation.ERROR_CODE_GENERAL
 import org.barend.aitona.foundation.ServiceException
+import org.barend.aitona.foundation.decodeBody
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.serviceJson
 import org.barend.aitona.foundation.textResponse
@@ -25,9 +26,7 @@ private external interface PersonRow {
  */
 suspend fun handlePerson(call: Call): Response {
     requireReader(call, Permission.VIEW)
-    val text = (call.request.asDynamic().text() as Promise<String>).await()
-    val request = runCatching { serviceJson.decodeFromString<PersonRequest>(text) }
-        .getOrElse { throw ServiceException(ERROR_CODE_GENERAL, "Invalid request", 400) }
+    val request = call.decodeBody<PersonRequest>()
     return personResponse(requireDb(call.env), request.id)
 }
 

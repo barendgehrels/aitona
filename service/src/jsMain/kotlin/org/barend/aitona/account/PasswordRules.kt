@@ -13,7 +13,7 @@ fun personalWords(env: Env, user: User): List<String> = listOf(user.email, user.
 
 /** A new password that breaks a rule: PASSWORD_RULES, with the rule's name as detail. */
 fun requirePasswordRules(env: Env, user: User, password: String) {
-    passwordProblem(password, personalWords(env, user))?.let {
+    passwordProblem(password, personalWords(env, user), commonPasswords())?.let {
         throw ServiceException(ERROR_CODE_PASSWORD_RULES, "The password breaks a rule", 400, detail = it.name)
     }
 }

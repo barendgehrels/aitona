@@ -20,6 +20,8 @@ data class PersonResponse(
     val rin: String? = null,
     val rfn: String? = null,
     val afn: String? = null,
+    /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
+    val useIn: String? = null,
     val refns: List<PersonRefn> = emptyList(),
     /** In order of sequence: the first is the main name */
     val names: List<PersonName> = emptyList(),
@@ -27,11 +29,18 @@ data class PersonResponse(
     val events: List<PersonEvent> = emptyList(),
     /** Own notes and those of the families in which the individual is a partner */
     val notes: List<PersonNote> = emptyList(),
+    /** The sources cited for the individual, in their order */
+    val cited: List<PersonCitation> = emptyList(),
     val media: List<PersonMedia> = emptyList(),
 )
 
 @Serializable
-data class PersonRefn(val value: String? = null, val type: String? = null)
+data class PersonRefn(
+    val value: String? = null,
+    val type: String? = null,
+    /** The row, to change the reference with POST /person/names */
+    val id: Int? = null,
+)
 
 @Serializable
 data class PersonName(
@@ -48,8 +57,16 @@ data class PersonName(
     val prefix: String? = null,
     val suffix: String? = null,
     val nickname: String? = null,
+    /** GEDCOM NAME.TYPE: "maiden", "married", … (NAME_TYPES), or a value of one's own */
+    val type: String? = null,
+    /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
+    val useIn: String? = null,
     /** The sources cited for this name: they go when the name is removed */
     val citations: Int = 0,
+    /** Its notes, in their order */
+    val notes: List<PersonNote> = emptyList(),
+    /** Its citations, in their order */
+    val cited: List<PersonCitation> = emptyList(),
 )
 
 @Serializable
@@ -68,9 +85,14 @@ data class PersonEvent(
     val cause: String? = null,
     /** For a family event: the family, so the app can name the partner */
     val family: Int? = null,
-    val notes: List<String> = emptyList(),
+    /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
+    val useIn: String? = null,
+    /** Its notes, in their order; also those on its place or address */
+    val notes: List<PersonNote> = emptyList(),
     /** The sources cited for this event: they go when the event is removed */
     val citations: Int = 0,
+    /** Its citations, in their order */
+    val cited: List<PersonCitation> = emptyList(),
 )
 
 @Serializable
@@ -82,10 +104,14 @@ data class PersonNote(
     val type: String? = null,
     /** For a note of a family */
     val family: Int? = null,
+    /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
+    val useIn: String? = null,
     /** The sources cited for this note: they go when the note is deleted */
     val citations: Int = 0,
     /** Also used elsewhere (a NOTE record): a change shows there too, deleting only unlinks it here */
     val shared: Boolean = false,
+    /** Its citations, in their order */
+    val cited: List<PersonCitation> = emptyList(),
 )
 
 /**
@@ -109,7 +135,26 @@ data class PersonMedia(
     val shared: Boolean = false,
     /** The individuals linked to it, this one too: those with an arrow from left to right, then the others */
     val people: List<MediaPerson> = emptyList(),
+    /** The individual's portrait (in the charts and the heading), at most one */
+    val portrait: Boolean = false,
+    /** The part of the image that is the portrait; null for the whole image */
+    val crop: Crop? = null,
 )
+
+/**
+ * A part of an image: its upper left corner [x], [y] and its width [w] and height [h], relative to
+ * the width and height of the image (0..1), as the arrows.
+ */
+@Serializable
+data class Crop(val x: Double, val y: Double, val w: Double, val h: Double) {
+    val isValid: Boolean
+        get() = x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 + EPSILON && y + h <= 1.0 + EPSILON
+
+    private companion object {
+        /** Room for rounding */
+        const val EPSILON = 1e-6
+    }
+}
 
 /**
  * An individual linked to an image, with the point of their arrow on it ([x], [y]: relative to the

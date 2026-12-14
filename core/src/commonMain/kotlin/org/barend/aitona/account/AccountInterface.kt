@@ -38,11 +38,17 @@ data class AccountResponse(
     val refreshToken: String,
     val email: String,
     val name: String,
+    @Serializable(with = PermissionSetSerializer::class)
     val permissions: Set<Permission>,
 )
 
 @Serializable
-data class MeResponse(val email: String, val name: String, val permissions: Set<Permission>)
+data class MeResponse(
+    val email: String,
+    val name: String,
+    @Serializable(with = PermissionSetSerializer::class)
+    val permissions: Set<Permission>,
+)
 
 // Managing users (MANAGE_USERS)
 
@@ -62,6 +68,8 @@ data class UserInfo(
     val createdAt: String,
     val activatedAt: String? = null,
     val lastLoginAt: String? = null,
+    /** The language of their emails ("nl"); empty for the default */
+    val language: String = "",
 )
 
 @Serializable
@@ -74,9 +82,11 @@ data class InviteRequest(
     val mayEdit: Boolean = false,
     val mayUploadMedia: Boolean = false,
     val isAdmin: Boolean = false,
+    /** The language of the emails and the password page ("nl"); empty for the default */
+    val language: String = "",
 )
 
-/** Only what is given changes. status: active or blocked. */
+/** Only what is given changes. status: active or blocked; language: empty for the default. */
 @Serializable
 data class UpdateUserRequest(
     val id: Int,
@@ -85,11 +95,46 @@ data class UpdateUserRequest(
     val mayUploadMedia: Boolean? = null,
     val isAdmin: Boolean? = null,
     val status: String? = null,
+    val language: String? = null,
 )
 
 @Serializable
 data class ResendRequest(val id: Int)
 
+/** Removes the user, their sessions and their links; not oneself, nor the last active administrator. */
+@Serializable
+data class DeleteUserRequest(val id: Int)
+
+const val PATH_USERS = "users"
+const val PATH_USERS_INVITE = "users/invite"
+const val PATH_USERS_UPDATE = "users/update"
+const val PATH_USERS_RESEND = "users/resend"
+const val PATH_USERS_DELETE = "users/delete"
+
 /** The answer of the calls without one (the emails). */
 @Serializable
 class EmptyResponse
+
+// The first administrator: invited by the address of FIRST_ADMIN_EMAIL, while there is no active one
+
+const val PATH_FIRST_ADMIN = "first_admin"
+const val PATH_FIRST_ADMIN_INVITE = "first_admin/invite"
+
+/** Whether the login screen offers to send the invite to the administrator */
+@Serializable
+data class FirstAdminResponse(val isNeeded: Boolean)
+
+/** [language]: of the app that asks, for the email ("nl"); empty for the default */
+@Serializable
+data class FirstAdminRequest(val language: String = "")
+
+// Uploading media with the CLI: a short-lived token instead of a login
+
+const val PATH_UPLOAD_TOKEN = "upload_token"
+
+/** The CLI's environment variable with the upload token: not an option, so not in the shell history */
+const val UPLOAD_TOKEN_VARIABLE = "AITONA_UPLOAD_TOKEN"
+
+/** The token (as bearer token of /media/missing, /media and /person/media) and when it ends (ISO 8601) */
+@Serializable
+data class UploadTokenResponse(val token: String, val expiresAt: String)

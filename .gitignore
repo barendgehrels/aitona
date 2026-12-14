@@ -21,5 +21,3 @@ node_modules/
 *.sqlite
 data/family
 
-# The sample document: its license is unclear, so not in git (data/sample/README.md)
-data/sample/bach-bwv-846.pdf

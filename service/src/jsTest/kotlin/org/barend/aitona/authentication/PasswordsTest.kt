@@ -25,12 +25,12 @@ class PasswordsTest {
 
     @Test
     fun saltMakesEveryHashDifferent() = GlobalScope.promise {
-        assertNotEquals(hashPassword("hetzelfde wachtwoord", iterations), hashPassword("hetzelfde wachtwoord", iterations))
+        assertNotEquals(hashPassword("the same password", iterations), hashPassword("the same password", iterations))
     }
 
     @Test
     fun storedHashNamesItsSettings() = GlobalScope.promise {
-        val parsed = assertNotNull(parseStoredHash(hashPassword("een wachtwoord", iterations)))
+        val parsed = assertNotNull(parseStoredHash(hashPassword("a password", iterations)))
         assertEquals(iterations, parsed.iterations)
         assertEquals(16, parsed.salt.size)
         assertEquals(32, parsed.hash.size)
@@ -38,11 +38,11 @@ class PasswordsTest {
 
     @Test
     fun otherIterationsStillMatchAndAskForARehash() = GlobalScope.promise {
-        val stored = hashPassword("een wachtwoord", iterations)
-        val check = checkPassword("een wachtwoord", stored, iterations * 2)
+        val stored = hashPassword("a password", iterations)
+        val check = checkPassword("a password", stored, iterations * 2)
         assertTrue(check.matches)
         assertTrue(check.needsRehash)
-        assertFalse(checkPassword("een wachtwoord", stored, iterations).needsRehash)
+        assertFalse(checkPassword("a password", stored, iterations).needsRehash)
         // A wrong password never asks for a rehash
         assertFalse(checkPassword("fout", stored, iterations * 2).needsRehash)
     }

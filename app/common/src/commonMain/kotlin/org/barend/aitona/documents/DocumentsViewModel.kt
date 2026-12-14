@@ -2,12 +2,14 @@ package org.barend.aitona.documents
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.barend.aitona.foundation.MessageStore
 import org.barend.aitona.foundation.RefreshSignal
+import org.barend.aitona.foundation.UrlRequests
 import org.barend.aitona.foundation.onRequest
 
 data class DocumentsUiState(
@@ -37,18 +39,26 @@ sealed interface DocumentsAction {
 
     /** A document of the current folder, by its file name */
     data class Open(val file: String) : DocumentsAction
+
+    /** The app's language ("nl"): the titles in that language, loaded anew when it changed */
+    data class Language(val language: String) : DocumentsAction
 }
 
 class DocumentsViewModel(
     private val gateway: DocumentsGateway,
     private val messages: MessageStore,
-    /** Opens a URL outside the app; from the screen (LocalUriHandler) */
-    private val openUrl: (String) -> Unit = {},
+    /** The app's language ("nl"), for the titles; DocumentsAction.Language changes it */
+    private var language: String = "",
     /** The Reload of the settings */
     refresh: RefreshSignal? = null,
 ) : ViewModel() {
     private val state = MutableStateFlow(DocumentsUiState())
     val documentsUiState: StateFlow<DocumentsUiState> = state
+
+    /** The documents to open outside the app (the screen opens them) */
+    val urlRequests = UrlRequests()
+
+    private var loadJob: Job? = null
 
     init {
         load()
@@ -62,14 +72,18 @@ class DocumentsViewModel(
             }
             is DocumentsAction.Back -> state.update { it.copy(path = it.path.take(action.depth.coerceAtLeast(0))) }
             is DocumentsAction.Open -> open(documentPath(state.value.path, DocumentEntry(action.file, "")))
+            is DocumentsAction.Language -> if (action.language != language) {
+                language = action.language
+                load()
+            }
         }
     }
 
     private fun load() {
-        if (state.value.isLoading) return
+        loadJob?.cancel()   // a newer request (a Reload, another language) overtakes an older one
         state.update { it.copy(isLoading = true) }
-        viewModelScope.launch {
-            gateway.documents().fold(
+        loadJob = viewModelScope.launch {
+            gateway.documents(language).fold(
                 onSuccess = { index ->
                     state.update { current ->
                         // As far into the folders as they still exist
@@ -88,7 +102,7 @@ class DocumentsViewModel(
         state.update { it.copy(opening = path) }
         viewModelScope.launch {
             gateway.link(path).fold(
-                onSuccess = { url -> runCatching { openUrl(url) }.onFailure { messages.show(it) } },
+                onSuccess = { url -> urlRequests.open(url) },
                 onFailure = { error -> messages.show(error) },
             )
             state.update { it.copy(opening = null) }

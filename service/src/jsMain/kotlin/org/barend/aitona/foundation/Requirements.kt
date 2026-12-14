@@ -29,14 +29,11 @@ fun requireImages(env: Env): ImagesBinding = env.IMAGES ?: run {
     throw ServiceException(ERROR_CODE_ENVIRONMENT, "Service unavailable", 503)
 }
 
-/** Whether the bearer token is the IMPORT_TOKEN secret (the CLI). Without the secret, never. */
-fun hasImportToken(call: Call): Boolean {
-    val expected = call.env.IMPORT_TOKEN?.takeIf { it.isNotBlank() } ?: return false
-    return tokenMatches(call.token, expected)
-}
-
-/** The tree, its details and its media for anyone: only for public data, such as the Bach sample. */
-fun isTreePublic(env: Env): Boolean = env.TREE_PUBLIC == "true"
+/**
+ * A showcase: the tree, its details, media, documents and export for anyone, so the Viewer needs
+ * no login. Changing the data still needs a user (the Studio). Only for public data.
+ */
+fun isViewerPublic(env: Env): Boolean = env.VIEWER_PUBLIC == "true"
 
 /** Every text that goes to the database has a maximum length. */
 fun requireMaxLength(text: String, maxLength: Int, code: Int = ERROR_CODE_GENERAL) {

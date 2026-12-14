@@ -1,11 +1,24 @@
 package org.barend.aitona.person
 
 import org.barend.aitona.resources.Res
+import org.barend.aitona.resources.name_type_none
+import org.barend.aitona.resources.label_name_type
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.Box
 import org.barend.aitona.resources.button_cancel
 import org.barend.aitona.resources.button_save
 import org.barend.aitona.resources.button_remove
 import org.barend.aitona.resources.names_title
+import org.barend.aitona.resources.names_underscore
 import org.barend.aitona.resources.names_add
+import org.barend.aitona.resources.refns_title
+import org.barend.aitona.resources.label_refn
+import androidx.compose.material3.HorizontalDivider
 import org.barend.aitona.resources.names_removed_citations
 import org.barend.aitona.resources.names_main
 import org.barend.aitona.resources.names_number
@@ -47,10 +60,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.barend.aitona.foundation.AppIcons
+import androidx.compose.material3.FilterChip
+import org.barend.aitona.resources.charts_fan
+import org.barend.aitona.resources.charts_pedigree
+import org.barend.aitona.resources.charts_family
+import org.barend.aitona.resources.names_chart_name
+import org.barend.aitona.resources.names_shown_in
+import org.jetbrains.compose.resources.StringResource
 
 /**
  * The names of one individual, to change, add, remove and reorder; saved together. The first is
- * the main name, the one the tree shows.
+ * the main name, the one the tree shows. Below them the user references (REFN), with their type.
  */
 @Composable
 fun NamesEditor(
@@ -64,6 +84,7 @@ fun NamesEditor(
         Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 820.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(Res.string.names_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(Res.string.names_underscore), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((index, name) in draft.names.withIndex()) {
                         NameRow(index, name, draft, onChange, enabled = !isSaving)
@@ -71,6 +92,17 @@ fun NamesEditor(
                     TextButton(onClick = { onChange(draft.add()) }, enabled = !isSaving) {
                         Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(stringResource(Res.string.names_add), Modifier.padding(start = 4.dp))
+                    }
+                    ChartChoice(
+                        stringResource(Res.string.names_shown_in), enabled = !isSaving,
+                        isChecked = { !draft.useIn.isLeftOutOf(it) }, onCheck = { output, shown -> onChange(draft.show(output, shown)) },
+                    )
+                    HorizontalDivider()
+                    Text(stringResource(Res.string.refns_title), style = MaterialTheme.typography.titleSmall)
+                    for (refn in draft.refns) RefnRow(refn, draft, onChange, enabled = !isSaving)
+                    TextButton(onClick = { onChange(draft.addRefn()) }, enabled = !isSaving) {
+                        Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(Res.string.label_refn), Modifier.padding(start = 4.dp))
                     }
                 }
                 draft.problem?.let { Text(it.text(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -111,6 +143,7 @@ private fun NameRow(index: Int, name: DraftName, draft: NamesDraft, onChange: (N
                 name.suffix, { onChange(draft.change(name.key, suffix = it)) },
                 label = { Text(stringResource(Res.string.label_suffix)) }, singleLine = true, enabled = enabled, modifier = Modifier.width(110.dp),
             )
+            NameTypeField(name.type, { onChange(draft.change(name.key, type = it)) }, enabled, Modifier.width(150.dp))
             IconButton(onClick = { onChange(draft.move(name.key, -1)) }, enabled = enabled && index > 0) {
                 Icon(AppIcons.Up, contentDescription = stringResource(Res.string.move_up))
             }
@@ -119,6 +152,74 @@ private fun NameRow(index: Int, name: DraftName, draft: NamesDraft, onChange: (N
             }
             IconButton(onClick = { onChange(draft.remove(name.key)) }, enabled = enabled && draft.canRemove) {
                 Icon(AppIcons.Delete, contentDescription = stringResource(Res.string.button_remove))
+            }
+        }
+        if (draft.names.size > 1) {
+            ChartChoice(
+                stringResource(Res.string.names_chart_name), enabled,
+                isChecked = { name.useIn.isUsedIn(it) }, onCheck = { output, checked -> onChange(draft.check(name.key, output, checked)) },
+            )
+        }
+    }
+}
+
+/** The labels of the charts, in the order of their tabs */
+private val CHART_LABELS: List<Pair<String, StringResource>> =
+    listOf(USE_FAN to Res.string.charts_fan, USE_ANCESTORS to Res.string.charts_pedigree, USE_FAMILY to Res.string.charts_family)
+
+/** A check per chart, after [label] */
+@Composable
+private fun ChartChoice(label: String, enabled: Boolean, isChecked: (String) -> Boolean, onCheck: (String, Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        for ((output, chart) in CHART_LABELS) {
+            val checked = isChecked(output)
+            FilterChip(
+                selected = checked, onClick = { onCheck(output, !checked) }, enabled = enabled,
+                label = { Text(stringResource(chart)) },
+                leadingIcon = if (checked) ({ Text("✓") }) else null,
+            )
+        }
+    }
+}
+
+/** One user reference: its value and whose it is (its type) */
+@Composable
+private fun RefnRow(refn: DraftRefn, draft: NamesDraft, onChange: (NamesDraft) -> Unit, enabled: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            refn.value, { onChange(draft.changeRefn(refn.key, value = it)) },
+            label = { Text(stringResource(Res.string.label_refn)) }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            refn.type, { onChange(draft.changeRefn(refn.key, type = it)) },
+            label = { Text(stringResource(Res.string.label_name_type)) }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = { onChange(draft.removeRefn(refn.key)) }, enabled = enabled) {
+            Icon(AppIcons.Delete, contentDescription = stringResource(Res.string.button_remove))
+        }
+    }
+}
+
+/** NAME.TYPE: typed, or chosen from the standard types (shown translated, stored as GEDCOM writes them) */
+@Composable
+private fun NameTypeField(type: String, onChange: (String) -> Unit, enabled: Boolean, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedTextField(
+            type, onChange, label = { Text(stringResource(Res.string.label_name_type)) }, singleLine = true, enabled = enabled,
+            trailingIcon = { IconButton(onClick = { open = true }, enabled = enabled) { Text("▾") } },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(stringResource(Res.string.name_type_none)) }, onClick = {
+                open = false
+                onChange("")
+            })
+            for (standard in NAME_TYPES) {
+                DropdownMenuItem(text = { Text(nameTypeLabel(standard).text()) }, onClick = {
+                    open = false
+                    onChange(standard)
+                })
             }
         }
     }

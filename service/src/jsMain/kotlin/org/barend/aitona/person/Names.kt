@@ -11,19 +11,21 @@ import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.nowIso
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.decodeBody
+import org.barend.aitona.importer.COLUMN_USE_IN
+import org.barend.aitona.importer.Table
 import org.barend.aitona.importer.Schema as S
 import web.http.Response
 
 /**
  * POST /person/names with core's NamesRequest, for a user with EDIT: all names of one individual,
- * in their new order. The answer is the individual's new PersonResponse.
+ * in their new order, and their user references (REFN). The answer is the individual's new PersonResponse.
  */
 suspend fun handleNames(call: Call): Response {
-    requirePermission(call, Permission.EDIT)
+    val user = requirePermission(call, Permission.EDIT)
     val request = call.decodeBody<NamesRequest>()
-    namesProblem(request.names)?.let { throw ServiceException(ERROR_CODE_GENERAL, it.english, 400) }
+    request.problem()?.let { throw ServiceException(ERROR_CODE_GENERAL, it.english, 400) }
     val db = requireDb(call.env)
-    saveNames(db, request, changeDate(nowIso()))
+    saveNames(db, request, changeDate(nowIso()), user.id)
     return personResponse(db, request.individual)
 }
 
@@ -33,27 +35,59 @@ internal fun changeDate(iso: String): String = iso.take(19).replace('T', ' ')
 private external interface StoredNameRow {
     val id: Int
     val gcName: String?
+    val gcTYPE: String?
     val seq: Int?
+    val use_in: String?
 }
 
-/** Stores the names of [request] in one transaction; [changed] goes in gcCHAN of what changes. */
-internal suspend fun saveNames(db: D1Database, request: NamesRequest, changed: String) {
+/**
+ * Stores the names of [request] in one transaction; [changed] goes in gcCHAN of what changes, and
+ * the history says that [userId] changed it.
+ */
+internal suspend fun saveNames(db: D1Database, request: NamesRequest, changed: String, userId: Int? = null) {
+    val history = History(userId, changed)
     db.prepare("SELECT id FROM ${S.INDI.name} WHERE id = ?").bind(request.individual).first<Any>().await()
         ?: throw ServiceException(ERROR_CODE_GENERAL, "No such individual", 404)
-    val stored = db.prepare("SELECT id, gcName, seq FROM ${S.NAME.name} WHERE indi_id = ? ORDER BY seq, id")
+    val stored = db.prepare("SELECT id, gcName, gcTYPE, seq, $COLUMN_USE_IN FROM ${S.NAME.name} WHERE indi_id = ? ORDER BY seq, id")
         .bind(request.individual).all<StoredNameRow>().await().results
-        .map { StoredName(it.id, it.gcName.orEmpty(), it.seq ?: 0) }
-    val statements = nameStatements(request.individual, stored, request.names, changed)
+        .map { StoredName(it.id, it.gcName.orEmpty(), it.seq ?: 0, it.gcTYPE.orEmpty(), it.use_in) }
+    val names = nameStatements(request.individual, stored, request.names, changed, history)
         ?: throw ServiceException(ERROR_CODE_EDIT_CONFLICT, "The names were changed meanwhile: reload the individual", 409)
+    val refns = request.refns?.let { edits ->
+        val storedRefns = db.prepare(
+            "SELECT r.id, r.gcRefn, r.gcType FROM ${S.LINK_INDI_REFN.name} l JOIN ${S.REFN.name} r ON r.id = l.refn_id WHERE l.indi_id = ?",
+        ).bind(request.individual).all<StoredRefnRow>().await().results
+            .map { StoredRefn(it.id, it.gcRefn.orEmpty(), it.gcType.orEmpty()) }
+        refnStatements(request.individual, storedRefns, edits)
+            ?: throw ServiceException(ERROR_CODE_EDIT_CONFLICT, "The references were changed meanwhile: reload the individual", 409)
+    }.orEmpty()
+    val own = listOfNotNull(useInStatement(S.INDI, request.individual, request.useIn))
+    val individualChanges = changedFields("references" to refns.isNotEmpty(), COLUMN_USE_IN to own.isNotEmpty())
+    val individualHistory = listOfNotNull(individualChanges?.let { history.updated(S.INDI, request.individual, it) })
+    // The names bring the change date of the individual; else the references or their own use_in do
+    val others = refns + own
+    val statements = (if (names.isNotEmpty() || others.isEmpty()) names + others else others + changeStatement(request.individual, changed)) +
+        individualHistory
     if (statements.isEmpty()) return
     db.batch(statements.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
+}
+
+/**
+ * Sets where a record of [table] (gc_INDI, gc_NAME, gc_EVEN or gc_NOTE) is used: the one with
+ * [id], or the one just inserted when null. Nothing when [useIn] is null (left as it is).
+ */
+internal fun useInStatement(table: Table, id: Int?, useIn: String?): SqlStatement? {
+    if (useIn == null) return null
+    val value = formatUseIn(parseUseIn(useIn))
+    return if (id != null) SqlStatement("UPDATE ${table.name} SET $COLUMN_USE_IN = ? WHERE id = ?", listOf(value, id))
+    else SqlStatement("UPDATE ${table.name} SET $COLUMN_USE_IN = ? WHERE id = (SELECT max(id) FROM ${table.name})", listOf(value))
 }
 
 /** One SQL statement and its parameters */
 data class SqlStatement(val sql: String, val args: List<Any?>)
 
 /** A name as it is stored */
-data class StoredName(val id: Int, val gedcom: String, val seq: Int)
+data class StoredName(val id: Int, val gedcom: String, val seq: Int, val type: String = "", val useIn: String? = null)
 
 /**
  * The statements that turn the [stored] names of [individual] into [edits], whose order gives the
@@ -61,7 +95,13 @@ data class StoredName(val id: Int, val gedcom: String, val seq: Int)
  * takes its citations and its notes with it (a note used elsewhere too only loses the link). Null when an edit has an id that is not
  * among the stored names (removed meanwhile, or of another individual).
  */
-fun nameStatements(individual: Int, stored: List<StoredName>, edits: List<NameEdit>, changed: String): List<SqlStatement>? {
+internal fun nameStatements(
+    individual: Int,
+    stored: List<StoredName>,
+    edits: List<NameEdit>,
+    changed: String,
+    history: History? = null,
+): List<SqlStatement>? {
     val byId = stored.associateBy { it.id }
     if (edits.any { it.id != null && it.id !in byId }) return null
     val kept = edits.mapNotNull { it.id }.toSet()
@@ -70,20 +110,34 @@ fun nameStatements(individual: Int, stored: List<StoredName>, edits: List<NameEd
         // Its notes used nowhere else first; the database deletes its links and citations
         result += noteDeleteStatements(onlyUsedBy(S.LINK_NAME_NOTE, "name_id"), listOf(name.id))
         result += SqlStatement("DELETE FROM ${S.NAME.name} WHERE id = ?", listOf(name.id))
+        history?.let { result += it.deleted(S.NAME, name.id) }
     }
     for ((index, edit) in edits.withIndex()) {
         val seq = index + 1
         val parts = edit.parts()
-        val values = listOf(parts.gedcom(), parts.given, parts.surname, parts.plain())
+        val type = edit.type.trim()
+        val values = listOf(parts.gedcom(), parts.given, parts.surname, parts.plain(), type.ifEmpty { null })
         val old = edit.id?.let { byId.getValue(it) }
+        // Where it is used: only when the edit says, and it differs
+        val useIn = edit.useIn?.let { formatUseIn(parseUseIn(it)) }
+        val useInChanged = edit.useIn != null && (old == null || useIn != old.useIn)
+        val oldParts = old?.let { nameParts(it.gedcom) }
+        val fields = changedFields(
+            "given" to (parts.given != (oldParts?.given ?: "")),
+            "surname" to (parts.surname != (oldParts?.surname ?: "")),
+            "suffix" to (parts.suffix != (oldParts?.suffix ?: "")),
+            "type" to (type != (old?.type ?: "")),
+            "order" to (old != null && old.seq != seq),
+            COLUMN_USE_IN to useInChanged,
+        )
         when {
             old == null -> result += SqlStatement(
-                "INSERT INTO ${S.NAME.name} (indi_id, code, seq, gcName, gcGIVN, gcSURN, searchname, gcCHAN) " +
-                    "VALUES (?, 'NAME', ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ${S.NAME.name} (indi_id, code, seq, gcName, gcGIVN, gcSURN, searchname, gcTYPE, gcCHAN) " +
+                    "VALUES (?, 'NAME', ?, ?, ?, ?, ?, ?, ?)",
                 listOf(individual, seq) + values + changed,
             )
-            nameParts(old.gedcom) != parts -> result += SqlStatement(
-                "UPDATE ${S.NAME.name} SET seq = ?, gcName = ?, gcGIVN = ?, gcSURN = ?, searchname = ?, gcCHAN = ? " +
+            nameParts(old.gedcom) != parts || old.type != type -> result += SqlStatement(
+                "UPDATE ${S.NAME.name} SET seq = ?, gcName = ?, gcGIVN = ?, gcSURN = ?, searchname = ?, gcTYPE = ?, gcCHAN = ? " +
                     "WHERE id = ? AND indi_id = ?",
                 listOf(seq) + values + listOf(changed, old.id, individual),
             )
@@ -92,10 +146,57 @@ fun nameStatements(individual: Int, stored: List<StoredName>, edits: List<NameEd
                 listOf(seq, old.id, individual),
             )
         }
+        if (useInChanged) result += useInStatement(S.NAME, old?.id, useIn.orEmpty())!!
+        if (history != null) {
+            if (old == null) result += history.inserted(S.NAME, fields)
+            else if (fields != null) result += history.updated(S.NAME, old.id, fields)
+        }
     }
     if (result.isNotEmpty()) {
         // GEDCOM keeps one change date per record: the names belong to the individual
-        result += SqlStatement("UPDATE ${S.INDI.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, individual))
+        result += changeStatement(individual, changed)
+    }
+    return result
+}
+
+private fun changeStatement(individual: Int, changed: String) =
+    SqlStatement("UPDATE ${S.INDI.name} SET gcCHAN = ? WHERE id = ?", listOf(changed, individual))
+
+private external interface StoredRefnRow {
+    val id: Int
+    val gcRefn: String?
+    val gcType: String?
+}
+
+/** A user reference (REFN) as it is stored */
+data class StoredRefn(val id: Int, val value: String, val type: String = "")
+
+/**
+ * The statements that turn the [stored] user references of [individual] into [edits]. A removed
+ * reference loses its link, and the trigger deletes it; a new one comes at the end. Null when an
+ * edit has an id that is not among the stored references.
+ */
+fun refnStatements(individual: Int, stored: List<StoredRefn>, edits: List<RefnEdit>): List<SqlStatement>? {
+    val byId = stored.associateBy { it.id }
+    if (edits.any { it.id != null && it.id !in byId }) return null
+    val kept = edits.mapNotNull { it.id }.toSet()
+    val result = mutableListOf<SqlStatement>()
+    for (refn in stored.filter { it.id !in kept }) {
+        result += SqlStatement("DELETE FROM ${S.LINK_INDI_REFN.name} WHERE indi_id = ? AND refn_id = ?", listOf(individual, refn.id))
+    }
+    for (edit in edits) {
+        val value = edit.value.trim()
+        val type = edit.type.trim()
+        val old = edit.id?.let { byId.getValue(it) }
+        if (old == null) {
+            result += SqlStatement("INSERT INTO ${S.REFN.name} (gcRefn, gcType) VALUES (?, ?)", listOf(value, type.ifEmpty { null }))
+            result += SqlStatement(
+                "INSERT INTO ${S.LINK_INDI_REFN.name} (indi_id, refn_id) VALUES (?, (SELECT max(id) FROM ${S.REFN.name}))",
+                listOf(individual),
+            )
+        } else if (old.value != value || old.type != type) {
+            result += SqlStatement("UPDATE ${S.REFN.name} SET gcRefn = ?, gcType = ? WHERE id = ?", listOf(value, type.ifEmpty { null }, old.id))
+        }
     }
     return result
 }

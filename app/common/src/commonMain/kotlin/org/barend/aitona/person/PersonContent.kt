@@ -1,5 +1,11 @@
 package org.barend.aitona.person
 
+import org.barend.aitona.resources.person_no_citations
+import org.barend.aitona.resources.person_add_citation
+import org.barend.aitona.resources.person_sources_tab
+import org.barend.aitona.resources.move_down
+import org.barend.aitona.resources.move_up
+import androidx.compose.material3.IconButton
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_delete
 import org.barend.aitona.resources.button_edit
@@ -99,8 +105,39 @@ fun PersonHeader(
     onEditNames: (() -> Unit)? = null,
     onAddRelative: ((RelativeKind) -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    images: Map<String, ImageBitmap> = emptyMap(),
+    onAction: ((TreeAction) -> Unit)? = null,
 ) {
-    Column(modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val portrait = person?.let(::portraitOf)
+        if (portrait != null && onAction != null) {
+            val bitmap = images[portrait.sha256]
+            LaunchedEffect(portrait.sha256, bitmap == null) { if (bitmap == null) onAction(TreeAction.LoadImage(portrait.sha256)) }
+            Box(
+                Modifier.width(PORTRAIT_WIDTH).height(PORTRAIT_HEIGHT).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null) PortraitImage(bitmap, portrait.crop, Modifier.fillMaxSize())
+            }
+        }
+        PersonHeaderText(relations, person, isLoading, onEditNames, onAddRelative, onDelete, Modifier.weight(1f))
+    }
+}
+
+private val PORTRAIT_WIDTH = 60.dp
+private val PORTRAIT_HEIGHT = 80.dp
+
+@Composable
+private fun PersonHeaderText(
+    relations: Relations,
+    person: PersonResponse?,
+    isLoading: Boolean,
+    onEditNames: (() -> Unit)?,
+    onAddRelative: ((RelativeKind) -> Unit)?,
+    onDelete: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val names = person?.names.orEmpty()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -117,8 +154,12 @@ fun PersonHeader(
                 }
             }
         }
+        names.firstOrNull()?.type?.takeIf { it.isNotBlank() }?.let {
+            Text(nameTypeLabel(it).text(), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        }
         for (name in names.drop(1)) {
-            Text(stringResource(Res.string.name_label, nameLabel(name).text(), fullName(name)), style = MaterialTheme.typography.bodyMedium)
+            val type = name.type?.takeIf { it.isNotBlank() }?.let { " (${nameTypeLabel(it).text()})" }.orEmpty()
+            Text(stringResource(Res.string.name_label, nameLabel(name).text(), fullName(name)) + type, style = MaterialTheme.typography.bodyMedium)
         }
         when {
             person != null -> Text(idLine(person), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
@@ -197,36 +238,80 @@ fun PersonEvents(
 
 private const val MEDIA_TAB = 0
 private const val NOTES_TAB = 1
+private const val SOURCES_TAB = 2
 
 /**
  * Media and notes, in tabs (media first); [contentModifier] for the content below the tabs (to
- * scroll it). With [onEditNote] and [onAddNote] (the Studio, a user with EDIT): a click on a note
- * edits it, and a button adds one; likewise [onEditMedia] and [onAddMedia] (adding also needs
+ * scroll it). The notes: the individual's, their families', and those of their names and events.
+ * With [onEditNote], [onMoveNote] and [onAddNote] (the Studio, a user with EDIT): a click on a note
+ * edits it, arrows move it among its owner's notes, and a button adds one; likewise [onEditMedia]
+ * and [onAddMedia] (adding also needs
  * UPLOAD_MEDIA) for the media.
  */
 @Composable
 fun PersonNotesAndMedia(
     relations: Relations,
     person: PersonResponse?,
-    images: Map<String, ImageBitmap>,
+    /** The thumbnails of the media grid, by sha256 */
+    thumbnails: Map<String, ImageBitmap>,
     onAction: (TreeAction) -> Unit,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
-    onEditNote: ((Int) -> Unit)? = null,
+    onEditNote: ((NoteItem) -> Unit)? = null,
+    onMoveNote: ((NoteItem, Boolean) -> Unit)? = null,
     onAddNote: (() -> Unit)? = null,
     onEditMedia: ((Int) -> Unit)? = null,
     onAddMedia: (() -> Unit)? = null,
+    onEditCitation: ((CitationItem) -> Unit)? = null,
+    onMoveCitation: ((CitationItem, Boolean) -> Unit)? = null,
+    onAddCitation: (() -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(MEDIA_TAB) }
-    val notes = person?.notes.orEmpty()
+    val notes = person?.let(::allNotes).orEmpty()
     val media = person?.media.orEmpty()
+    val citations = person?.let(::allCitations).orEmpty()
     Column(modifier.fillMaxWidth()) {
         PrimaryTabRow(selectedTabIndex = tab) {
             Tab(selected = tab == MEDIA_TAB, onClick = { tab = MEDIA_TAB }, text = { Text(stringResource(Res.string.person_media_tab, media.size)) })
             Tab(selected = tab == NOTES_TAB, onClick = { tab = NOTES_TAB }, text = { Text(stringResource(Res.string.person_notes_tab, notes.size)) })
+            Tab(selected = tab == SOURCES_TAB, onClick = { tab = SOURCES_TAB }, text = { Text(stringResource(Res.string.person_sources_tab, citations.size)) })
         }
         Column(contentModifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (tab == NOTES_TAB) {
+            if (tab == SOURCES_TAB) {
+                if (onAddCitation != null && person != null) {
+                    TextButton(onClick = onAddCitation) {
+                        Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(Res.string.person_add_citation), Modifier.padding(start = 4.dp))
+                    }
+                }
+                if (person != null && citations.isEmpty()) Empty(stringResource(Res.string.person_no_citations))
+                for ((index, item) in citations.withIndex()) {
+                    val citation = item.citation
+                    val clickable = if (onEditCitation != null) Modifier.weight(1f).clickable { onEditCitation(item) } else Modifier.weight(1f)
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(clickable, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (item.target != CitationTarget()) {
+                                Text(citationTargetText(item.target, relations, person), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(citationText(citation), style = MaterialTheme.typography.bodyMedium)
+                            citation.quality?.takeIf { it.isNotBlank() }?.let {
+                                Text(qualityText(it), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            }
+                            citation.text?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            }
+                        }
+                        if (onMoveCitation != null) {
+                            IconButton(onClick = { onMoveCitation(item, true) }, enabled = canMoveCitation(citations, index, up = true)) {
+                                Icon(AppIcons.Up, contentDescription = stringResource(Res.string.move_up))
+                            }
+                            IconButton(onClick = { onMoveCitation(item, false) }, enabled = canMoveCitation(citations, index, up = false)) {
+                                Icon(AppIcons.Down, contentDescription = stringResource(Res.string.move_down))
+                            }
+                        }
+                    }
+                }
+            } else if (tab == NOTES_TAB) {
                 if (onAddNote != null && person != null) {
                     TextButton(onClick = onAddNote) {
                         Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -234,16 +319,28 @@ fun PersonNotesAndMedia(
                     }
                 }
                 if (person != null && notes.isEmpty()) Empty(stringResource(Res.string.person_no_notes))
-                for (note in notes) {
-                    val id = note.id
-                    val clickable = if (onEditNote != null && id != null) Modifier.fillMaxWidth().clickable { onEditNote(id) } else Modifier
-                    Column(clickable, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val about = listOfNotNull(
-                            note.type?.takeIf { it.isNotBlank() },
-                            note.family?.let { f -> relations.partnerOfFamily[f]?.let { stringResource(Res.string.event_with, it.text) } ?: stringResource(Res.string.person_note_family) },
-                        )
-                        if (about.isNotEmpty()) Text(about.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
-                        Text(note.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                for ((index, item) in notes.withIndex()) {
+                    val note = item.note
+                    val clickable = if (onEditNote != null && note.id != null) Modifier.weight(1f).clickable { onEditNote(item) } else Modifier.weight(1f)
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(clickable, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val target = item.target
+                            val about = listOfNotNull(
+                                note.type?.takeIf { it.isNotBlank() },
+                                target.family?.let { f -> relations.partnerOfFamily[f]?.let { stringResource(Res.string.event_with, it.text) } ?: stringResource(Res.string.person_note_family) },
+                                if (target.name != null || target.event != null) noteTargetText(target, relations, person) else null,
+                            )
+                            if (about.isNotEmpty()) Text(about.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+                            Text(note.text.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (onMoveNote != null) {
+                            IconButton(onClick = { onMoveNote(item, true) }, enabled = canMove(notes, index, up = true)) {
+                                Icon(AppIcons.Up, contentDescription = stringResource(Res.string.move_up))
+                            }
+                            IconButton(onClick = { onMoveNote(item, false) }, enabled = canMove(notes, index, up = false)) {
+                                Icon(AppIcons.Down, contentDescription = stringResource(Res.string.move_down))
+                            }
+                        }
                     }
                 }
             } else {
@@ -254,7 +351,7 @@ fun PersonNotesAndMedia(
                     }
                 }
                 if (person != null && media.isEmpty()) Empty(stringResource(Res.string.person_no_media))
-                MediaGrid(media, images, onAction, onEditMedia)
+                MediaGrid(media, thumbnails, onAction, onEditMedia)
             }
         }
     }
@@ -308,7 +405,7 @@ private val THUMBNAIL_HEIGHT = 140.dp
 @Composable
 private fun MediaGrid(
     media: List<PersonMedia>,
-    images: Map<String, ImageBitmap>,
+    thumbnails: Map<String, ImageBitmap>,
     onAction: (TreeAction) -> Unit,
     onEditMedia: ((Int) -> Unit)?,
 ) {
@@ -325,8 +422,9 @@ private fun MediaGrid(
                     when {
                         sha256 == null -> Empty(stringResource(Res.string.media_not_uploaded))
                         item.display -> {
-                            LaunchedEffect(sha256) { onAction(TreeAction.LoadImage(sha256)) }
-                            val bitmap = images[sha256]
+                            val bitmap = thumbnails[sha256]
+                            // Again when it was dropped from the cache while still shown
+                            LaunchedEffect(sha256, bitmap == null) { if (bitmap == null) onAction(TreeAction.LoadThumbnail(sha256)) }
                             if (bitmap != null) {
                                 Image(bitmap, item.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(4.dp))
                             } else {

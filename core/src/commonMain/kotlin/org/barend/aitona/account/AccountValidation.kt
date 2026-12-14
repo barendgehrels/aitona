@@ -23,32 +23,34 @@ fun normalizedEmail(email: String): String = email.trim().lowercase()
  */
 enum class PasswordProblem { TOO_SHORT, TOO_LONG, TOO_COMMON, PERSONAL }
 
-/**
- * The most common passwords of at least PASSWORD_MIN_LENGTH characters, Dutch and English, in
- * lower case without spaces. Not complete, and not meant to be: it stops the obvious ones.
- */
-private val commonPasswords = setOf(
-    "0123456789", "1234567890", "12345678901", "123456789012", "0987654321", "9876543210",
-    "1q2w3e4r5t", "qwertyuiop", "qwerty1234", "qwerty12345", "asdfghjkl1", "azertyuiop",
-    "password12", "password123", "password1234", "passw0rd12", "wachtwoord", "wachtwoord1",
-    "wachtwoord12", "wachtwoord123", "welkom1234", "welkom12345", "welkomwelkom", "iloveyou12",
-    "abcdefghij", "abcdefghijk", "abc1234567", "stamboom12", "stamboom123", "genealogie",
-    "genealogy1", "familie123", "voorouders",
-)
-
 /** Lower case, without spaces, and without what people add at the end ("Welkom2026!"). */
 private fun core(text: String): String =
     text.lowercase().filterNot { it.isWhitespace() }.trimEnd { it.isDigit() || !it.isLetterOrDigit() }
 
+/** The letters that digits and symbols stand for: "p@ssw0rd" is "password" */
+private fun unleet(text: String): String = text.map { LEET[it] ?: it }.joinToString("")
+
+private val LEET = mapOf('@' to 'a', '4' to 'a', '3' to 'e', '1' to 'i', '!' to 'i', '0' to 'o', '$' to 's', '5' to 's', '7' to 't')
+
 /**
  * The first rule [password] breaks, or null. [personal]: what the password must not be, such as
- * the user's email address and name and the site's name. Any character is allowed.
+ * the user's email address and name and the site's name. [common]: passwords that are too common,
+ * in lower case without spaces (the service's service/passwords/common-passwords.txt; the apps
+ * leave that check to the service). Any character is allowed.
  */
-fun passwordProblem(password: String, personal: List<String> = emptyList()): PasswordProblem? {
+fun passwordProblem(password: String, personal: List<String> = emptyList(), common: Set<String> = emptySet()): PasswordProblem? {
     if (password.length < PASSWORD_MIN_LENGTH) return PasswordProblem.TOO_SHORT
     if (password.length > PASSWORD_MAX_LENGTH) return PasswordProblem.TOO_LONG
     val compact = password.lowercase().filterNot { it.isWhitespace() }
-    if (compact in commonPasswords || compact.toSet().size <= 2) return PasswordProblem.TOO_COMMON
+    if (compact.toSet().size <= 2) return PasswordProblem.TOO_COMMON
+    // As it is, without the symbols at the end ("1234567890!"), without digits too ("Password123!"),
+    // also at the start ("2026welkom"), and with the letters that digits and symbols stand for ("P@ssw0rd1")
+    val letters = compact.trim { !it.isLetter() }
+    val variants = listOf(
+        compact, compact.trimEnd { !it.isLetterOrDigit() }, core(compact), letters, unleet(letters),
+        unleet(compact.trimEnd { !it.isLetter() }).trimStart { !it.isLetter() },
+    )
+    if (variants.any { it in common }) return PasswordProblem.TOO_COMMON
     // An address counts whole and by the part before the @; short parts (an initial) don't count
     val forbidden = personal.flatMap { listOf(it, it.substringBefore('@')) }.map { core(it) }.filter { it.length >= 4 }
     return if (core(password) in forbidden) PasswordProblem.PERSONAL else null

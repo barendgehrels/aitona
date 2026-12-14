@@ -80,6 +80,8 @@ suspend fun verifyAccessToken(token: String, secrets: List<String>, nowSeconds: 
         payload.iss != ISSUER -> AccessTokenCheck.Invalid("wrong iss")
         payload.exp <= nowSeconds -> AccessTokenCheck.Invalid("expired")
         payload.iat > nowSeconds + CLOCK_SKEW_SECONDS -> AccessTokenCheck.Invalid("issued in the future")
+        // The service never signs a longer one: one forged with a leaked secret can't last longer either
+        payload.exp - payload.iat > ACCESS_TOKEN_SECONDS -> AccessTokenCheck.Invalid("valid too long")
         userId == null -> AccessTokenCheck.Invalid("invalid sub")
         else -> AccessTokenCheck.Valid(userId, payload.iat)
     }

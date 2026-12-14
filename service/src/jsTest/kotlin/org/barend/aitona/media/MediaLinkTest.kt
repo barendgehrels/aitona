@@ -4,7 +4,9 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.promise
 import org.barend.aitona.authentication.hmacSha256
+import org.barend.aitona.person.MEDIA_DISPLAY
 import org.barend.aitona.person.MEDIA_LINK_SECONDS
+import org.barend.aitona.person.MEDIA_ORIGINAL
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -37,5 +39,12 @@ class MediaLinkTest {
         assertNotEquals(signature, mediaLinkSignature("secret", sha, now + 1))
         assertNotEquals(signature, mediaLinkSignature("secret", "b".repeat(64), now))
         assertNotEquals(signature, mediaLinkSignature("other", sha, now))
+    }
+
+    @Test
+    fun privateFilesStayBrieflyInTheBrowser() {
+        assertEquals("public, max-age=31536000, immutable", mediaCacheControl(true, MEDIA_ORIGINAL))
+        assertEquals("private, max-age=$DISPLAY_CACHE_SECONDS", mediaCacheControl(false, MEDIA_DISPLAY))
+        assertEquals("private, max-age=$MEDIA_LINK_SECONDS", mediaCacheControl(false, MEDIA_ORIGINAL))
     }
 }

@@ -16,15 +16,15 @@ import java.util.Properties
 
 /**
  * Writes an imported database to a new SQLite file, or adds one to an existing file, in one
- * transaction. It runs the same statements as the service does on D1. And reads one for an export.
+ * transaction. It runs the same statements as the service does on D1, except that a large image
+ * kept in the database is set afterwards, bound: D1 refuses it, SQLite allows it. And reads one for an export.
  */
 object SqliteWriter {
     fun write(db: ImportedDatabase, file: File) {
         require(!file.exists()) { "$file already exists" }
         transaction(file) { connection ->
-            connection.createStatement().use { statement ->
-                (SqlExport.createStatements() + SqlExport.inserts(db)).forEach { statement.execute(it) }
-            }
+            connection.createStatement().use { statement -> SqlExport.createStatements().forEach { statement.execute(it) } }
+            insert(connection, db)
         }
     }
 
@@ -78,13 +78,24 @@ object SqliteWriter {
     fun add(db: ImportedDatabase, file: File) {
         require(file.isFile) { "$file does not exist" }
         transaction(file) { connection ->
-            connection.createStatement().use { statement ->
-                SqlExport.inserts(db).forEach { statement.execute(it) }
+            insert(connection, db)
+        }
+    }
+
+    /** The rows of [db]: the same inserts as on D1, then the large values (images) bound, which SQLite allows */
+    private fun insert(connection: Connection, db: ImportedDatabase) {
+        val large = mutableListOf<SqlExport.LargeValue>()
+        connection.createStatement().use { statement -> SqlExport.inserts(db, largeValues = large).forEach { statement.execute(it) } }
+        for (value in large) {
+            connection.prepareStatement("UPDATE ${value.table.name} SET ${value.column} = ? WHERE id = ?").use { update ->
+                update.setBytes(1, value.value)
+                update.setObject(2, value.id)
+                update.executeUpdate()
             }
         }
     }
 
-    /** A connection that enforces the foreign keys, as D1 does (SQLite doesn't by default) */
+        /** A connection that enforces the foreign keys, as D1 does (SQLite doesn't by default) */
     fun connect(file: File): Connection =
         DriverManager.getConnection("jdbc:sqlite:${file.path}", Properties().apply { setProperty("foreign_keys", "true") })
 

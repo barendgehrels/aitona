@@ -11,6 +11,7 @@ import org.barend.aitona.importer.GedcomImporter
 import org.barend.aitona.importer.PersonQuery
 import org.barend.aitona.importer.SqlExport
 import org.barend.aitona.testing.fakeD1
+import org.barend.aitona.testing.historyRows
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -103,6 +104,27 @@ class EventsTest {
     }
 
     @Test
+    fun theHistorySaysWhoChangedWhat() = GlobalScope.promise {
+        val db = database()
+        val birth = person(db, 1).events.single { it.code == "BIRT" }
+        saveEvent(db, EventRequest(1, EventEdit(code = "OCCU", attribute = "Organist", age = "28y")), changed, userId = 7)
+        val occupation = person(db, 1).events.single { it.code == "OCCU" }
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = "2 OCT 1822", place = "Easton")), changed, userId = 7)
+        // Saved unchanged: nothing to say
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = "2 OCT 1822", place = "Easton")), changed, userId = 8)
+        deleteEvent(db, DeleteEventRequest(1, birth.id), changed, userId = 8)
+        assertEquals(
+            listOf(
+                "7 insert gc_EVEN ${occupation.id} attribute, age",
+                "7 update gc_EVEN ${birth.id} place",
+                "8 delete gc_EVEN ${birth.id} null",
+            ),
+            historyRows(db),
+        )
+        assertEquals(3, count(db, "ai_edit_history WHERE at = '2026-12-06T12:00:00Z'"))
+    }
+
+    @Test
     fun familyEvents() = GlobalScope.promise {
         val db = database()
         saveEvent(db, EventRequest(2, EventEdit(family = 1, code = "DIV", date = "1870")), changed)
@@ -131,5 +153,19 @@ class EventsTest {
         // A date phrase is a date
         saveEvent(db, EventRequest(3, EventEdit(code = "BURI", date = "(the day after)")), changed)
         assertEquals("(the day after)", person(db, 3).events.single { it.code == "BURI" }.date)
+    }
+
+    @Test
+    fun whereAnEventIsUsed() = GlobalScope.promise {
+        val db = database()
+        val birth = person(db, 1).events.single { it.code == "BIRT" }
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = birth.date.orEmpty(), useIn = "-family")), changed)
+        assertEquals("-family", person(db, 1).events.single { it.code == "BIRT" }.useIn)
+        // Without: as it is
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = "1822")), changed)
+        assertEquals("-family", person(db, 1).events.single { it.code == "BIRT" }.useIn)
+        saveEvent(db, EventRequest(1, EventEdit(code = "BIRT", date = "1823", useIn = "family")), changed)
+        assertEquals(listOf("-family", "family"), person(db, 1).events.filter { it.code == "BIRT" }.map { it.useIn })
+        assertEquals(400, status { saveEvent(db, EventRequest(1, EventEdit(code = "BIRT", useIn = "fan!")), changed) })
     }
 }

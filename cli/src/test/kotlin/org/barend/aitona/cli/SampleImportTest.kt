@@ -116,4 +116,14 @@ class SampleImportTest {
             query(output, "select searchname from gc_NAME order by id limit 2"),
         )
     }
+
+    @Test
+    fun aLargeImageIntoSqlite() {
+        val gedcom = "0 HEAD\n0 @I1@ INDI\n1 NAME John /Johnson/\n1 OBJE @O1@\n0 @O1@ OBJE\n1 FILE photo.jpg\n1 FORM jpg\n0 TRLR"
+        val photo = ByteArray(500_000) { it.toByte() }
+        val result = GedcomImporter(ImportOptions(loadObject = { photo })).import(gedcom.encodeToByteArray())
+        val output = File(Files.createTempDirectory("gedcom-import").toFile(), "large.sqlite")
+        SqliteWriter.write(result.database, output)
+        assertEquals(listOf(listOf<Any?>(500_000)), query(output, "select length(object_data) from gc_OBJE"))
+    }
 }

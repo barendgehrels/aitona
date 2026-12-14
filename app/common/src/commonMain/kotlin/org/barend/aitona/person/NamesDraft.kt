@@ -14,11 +14,27 @@ data class DraftName(
     val suffix: String = "",
     /** The sources cited for the stored name: they go when it is removed */
     val citations: Int = 0,
+    /** GEDCOM NAME.TYPE: "maiden", a value of one's own, or empty */
+    val type: String = "",
+    /** Where it is the name shown: the charts checked for it, and words not known here (kept) */
+    val useIn: List<String> = emptyList(),
+    /** As stored */
+    val storedUseIn: List<String> = emptyList(),
 ) {
-    val edit: NameEdit get() = NameEdit(id, given, surname, suffix)
+    /** The use only when it changed (empty clears it); else the service leaves it */
+    val edit: NameEdit
+        get() = NameEdit(id, given, surname, suffix, type, useIn = formatUseIn(useIn).orEmpty().takeIf { useIn.toSet() != storedUseIn.toSet() })
 }
 
-/** The names of one individual while they are edited: changed, added, removed and moved, then saved at once */
+/** One user reference (REFN) in the editor; [key] identifies the row, [id] is the stored reference, null for a new one */
+data class DraftRefn(val key: Int, val id: Int?, val value: String = "", val type: String = "") {
+    val edit: RefnEdit get() = RefnEdit(id, value, type)
+}
+
+/**
+ * The names of one individual while they are edited: changed, added, removed and moved, then saved
+ * at once; with their user references (REFN), changed, added and removed.
+ */
 data class NamesDraft(
     val individual: Int,
     val names: List<DraftName>,
@@ -27,21 +43,55 @@ data class NamesDraft(
     private val nextKey: Int,
     /** The sources of the stored names removed so far: saving removes them too */
     val removedCitations: Int = 0,
+    val refns: List<DraftRefn> = emptyList(),
+    private val originalRefns: List<RefnEdit> = emptyList(),
+    /** Where the individual is used, or left out ("-family"); words not known here are kept */
+    val useIn: List<String> = emptyList(),
+    private val originalUseIn: List<String> = emptyList(),
 ) {
     val edits: List<NameEdit> get() = names.map { it.edit }
 
-    /** Null when the names can be saved */
-    val problem: UiText? get() = namesProblem(edits)?.text()
+    val refnEdits: List<RefnEdit> get() = refns.map { it.edit }
 
-    val isChanged: Boolean get() = edits.map { it.normalized() } != original.map { it.normalized() }
+    /** Null when the names and the references can be saved */
+    val problem: UiText? get() = request().problem()?.text()
+
+    private val areRefnsChanged: Boolean get() = refnEdits.map { it.normalized() } != originalRefns.map { it.normalized() }
+
+    private val isUseInChanged: Boolean get() = useIn.toSet() != originalUseIn.toSet()
+
+    val isChanged: Boolean get() = edits.map { it.normalized() } != original.map { it.normalized() } || areRefnsChanged || isUseInChanged
+
+    /** The name [key] is the one [output] shows, or not: a chart shows one name, so the check moves from another */
+    fun check(key: Int, output: String, checked: Boolean) = copy(
+        names = names.map { name ->
+            when {
+                name.key == key -> name.copy(useIn = name.useIn.withUse(output, checked))
+                checked -> name.copy(useIn = name.useIn.withUse(output, false))
+                else -> name
+            }
+        },
+    )
+
+    /** Shown in [output], or left out of it */
+    fun show(output: String, shown: Boolean) = copy(useIn = useIn.withLeftOut(output, !shown))
+
+    fun changeRefn(key: Int, value: String? = null, type: String? = null) = copy(
+        refns = refns.map { if (it.key != key) it else it.copy(value = value ?: it.value, type = type ?: it.type) },
+    )
+
+    /** A new, empty reference at the end */
+    fun addRefn() = copy(refns = refns + DraftRefn(nextKey, id = null), nextKey = nextKey + 1)
+
+    fun removeRefn(key: Int) = copy(refns = refns.filter { it.key != key })
 
     /** The only name cannot go: an individual keeps one */
     val canRemove: Boolean get() = names.size > 1
 
-    fun change(key: Int, given: String? = null, surname: String? = null, suffix: String? = null) = copy(
+    fun change(key: Int, given: String? = null, surname: String? = null, suffix: String? = null, type: String? = null) = copy(
         names = names.map {
             if (it.key != key) it
-            else it.copy(given = given ?: it.given, surname = surname ?: it.surname, suffix = suffix ?: it.suffix)
+            else it.copy(given = given ?: it.given, surname = surname ?: it.surname, suffix = suffix ?: it.suffix, type = type ?: it.type)
         },
     )
 
@@ -63,7 +113,11 @@ data class NamesDraft(
         return copy(names = moved)
     }
 
-    fun request() = NamesRequest(individual, edits)
+    /** The references only when they changed: else the service leaves them as they are */
+    fun request() = NamesRequest(
+        individual, edits, refnEdits.takeIf { areRefnsChanged },
+        useIn = useIn.takeIf { isUseInChanged }?.let { formatUseIn(it).orEmpty() },
+    )
 
     companion object {
         /** The stored names of [person], in their order */
@@ -71,11 +125,24 @@ data class NamesDraft(
             val names = person.names.mapIndexed { index, name ->
                 val parts = name.gedcom?.let(::nameParts)
                     ?: NameParts(name.given.orEmpty(), name.surname.orEmpty(), name.suffix.orEmpty())
-                DraftName(index, name.id, parts.given, parts.surname, parts.suffix, name.citations)
+                DraftName(
+                    index, name.id, parts.given, parts.surname, parts.suffix, name.citations, name.type.orEmpty(),
+                    parseUseIn(name.useIn), parseUseIn(name.useIn),
+                )
             }
-            return NamesDraft(person.id, names, names.map { it.edit }, names.size)
+            val refns = person.refns.mapIndexedNotNull { index, refn ->
+                refn.id?.let { DraftRefn(names.size + index, it, refn.value.orEmpty(), refn.type.orEmpty()) }
+            }
+            return NamesDraft(
+                person.id, names, names.map { it.edit }, names.size + person.refns.size,
+                refns = refns, originalRefns = refns.map { it.edit },
+                useIn = parseUseIn(person.useIn), originalUseIn = parseUseIn(person.useIn),
+            )
         }
     }
 }
 
-private fun NameEdit.normalized() = copy(given = given.trim(), surname = surname.trim(), suffix = suffix.trim())
+private fun RefnEdit.normalized() = copy(value = value.trim(), type = type.trim())
+
+private fun NameEdit.normalized() =
+    copy(given = given.trim(), surname = surname.trim(), suffix = suffix.trim(), type = type.trim())

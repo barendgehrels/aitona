@@ -14,6 +14,7 @@ import org.barend.aitona.testing.fakeD1
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -136,7 +137,7 @@ class NotesTest {
         val db = database()
         val notes = count(db, "gc_NOTE")
         val birth = person(db, 1).events.single { it.code == "BIRT" }
-        assertEquals(listOf("Born at home"), birth.notes)
+        assertEquals(listOf("Born at home"), birth.notes.map { it.text })
         deleteEvent(db, DeleteEventRequest(1, birth.id), changed)
         assertEquals(notes - 1, count(db, "gc_NOTE"))
 
@@ -144,5 +145,59 @@ class NotesTest {
         saveNames(db, NamesRequest(1, listOf(NameEdit(names[0].id, "John", "Johnson"))), changed)
         assertEquals(notes - 2, count(db, "gc_NOTE"))
         assertEquals(0, count(db, "gc_NOTE WHERE gcNote LIKE 'Called%'"))
+    }
+
+    @Test
+    fun notesOfANameAndAnEvent() = GlobalScope.promise {
+        val db = database()
+        val second = person(db, 1).names[1]
+        assertEquals(listOf("Called so in church"), second.notes.map { it.text })
+        saveNote(db, NoteRequest(1, NoteEdit(name = second.id, text = "And in school")), changed)
+        assertEquals(listOf("Called so in church", "And in school"), person(db, 1).names[1].notes.map { it.text })
+
+        val birth = person(db, 1).events.single { it.code == "BIRT" }
+        saveNote(db, NoteRequest(1, NoteEdit(event = birth.id, text = "At night")), changed)
+        val atNight = person(db, 1).events.single { it.code == "BIRT" }.notes.last()
+        assertEquals("At night", atNight.text)
+        saveNote(db, NoteRequest(1, NoteEdit(id = atNight.id, event = birth.id, text = "At midnight")), changed)
+        assertEquals(listOf("Born at home", "At midnight"), person(db, 1).events.single { it.code == "BIRT" }.notes.map { it.text })
+        deleteNote(db, DeleteNoteRequest(1, atNight.id!!, event = birth.id), changed)
+        assertEquals(listOf("Born at home"), person(db, 1).events.single { it.code == "BIRT" }.notes.map { it.text })
+        assertEquals(0, count(db, "gc_NOTE WHERE id = ${atNight.id}"))
+
+        // Not Peter's name, nor his event; and a note of the name isn't one of the event
+        assertEquals(409, status { saveNote(db, NoteRequest(3, NoteEdit(name = second.id, text = "x")), changed) })
+        assertEquals(409, status { saveNote(db, NoteRequest(3, NoteEdit(event = birth.id, text = "x")), changed) })
+        val school = person(db, 1).names[1].notes.last()
+        assertEquals(409, status { deleteNote(db, DeleteNoteRequest(1, school.id!!, event = birth.id), changed) })
+    }
+
+    @Test
+    fun movingNotes() = GlobalScope.promise {
+        val db = database()
+        assertEquals(listOf("Organist", "Both"), person(db, 1).notes.filter { it.family == null }.map { it.text!!.substringBefore(' ').substringBefore('\n') })
+        val both = person(db, 1).note("Both")
+        moveNote(db, MoveNoteRequest(1, both.id!!, up = true), changed)
+        assertEquals(listOf("Both", "Organist"), person(db, 1).notes.filter { it.family == null }.map { it.text!!.substringBefore(' ').substringBefore('\n') })
+        // First already: nothing changes; the family note stays after the own ones
+        moveNote(db, MoveNoteRequest(1, both.id!!, up = true), changed)
+        assertEquals("Both", person(db, 1).notes.first().text!!.substringBefore(' '))
+        assertEquals(1, person(db, 1).notes.last().family)
+
+        // A new note comes last, also after a move
+        saveNote(db, NoteRequest(1, NoteEdit(text = "Last")), changed)
+        assertEquals("Last", person(db, 1).notes.last { it.family == null }.text)
+    }
+
+    @Test
+    fun whereANoteIsUsed() = GlobalScope.promise {
+        val db = database()
+        saveNote(db, NoteRequest(1, NoteEdit(text = "For the report", useIn = "report")), changed)
+        val note = person(db, 1).note("For the report")
+        assertEquals("report", note.useIn)
+        saveNote(db, NoteRequest(1, NoteEdit(id = note.id, text = "For the report, changed")), changed)
+        assertEquals("report", person(db, 1).note("For the report").useIn)
+        saveNote(db, NoteRequest(1, NoteEdit(id = note.id, text = "For the report", useIn = "")), changed)
+        assertNull(person(db, 1).note("For the report").useIn)
     }
 }

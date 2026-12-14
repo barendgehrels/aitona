@@ -6,6 +6,9 @@
     <string name="message_service_refused">The service refused: %1$s (%2$d)</string>
     <string name="message_service_unreachable">The service cannot be reached: %1$s</string>
     <string name="message_session_ended">Your session has ended: please log in again</string>
+    <string name="error_edit_conflict">Someone changed this meanwhile. It was loaded again: please make your change once more.</string>
+    <string name="error_permission">You have no permission for this.</string>
+    <string name="error_service_unavailable">The service is not available now. Please try again later.</string>
 
     <!-- Account -->
     <string name="password_too_short">At least %1$d characters</string>
@@ -182,6 +185,12 @@
     <string name="problem_name_slash">A name cannot contain a slash (/)</string>
     <string name="problem_name_one_line">A name is one line</string>
     <string name="problem_name_too_long">A name part can have at most %1$d characters</string>
+    <string name="problem_name_type_invalid">A name type is one line of at most %1$d characters</string>
+    <string name="problem_name_use_twice">A chart shows one name: check it for one name only</string>
+    <string name="problem_use_in_invalid">Where it is used: words of letters, digits and _, with a - before one to leave it out</string>
+    <string name="problem_refn_twice">A reference appears twice</string>
+    <string name="problem_refn_empty">A reference needs a value</string>
+    <string name="problem_refn_invalid">A reference and its type are one line of at most %1$d characters</string>
     <string name="problem_note_empty">A note needs text</string>
     <string name="problem_note_too_long">A note can have at most %1$d characters</string>
     <string name="problem_relative_no_name">Give a first name or a surname</string>
@@ -226,7 +235,19 @@
 
     <!-- Names editor -->
     <string name="names_title">Names</string>
+    <string name="names_underscore">An underscore joins the words of one name: Mary_Ann, van_Beethoven. It is shown as a space.</string>
+    <string name="name_type_birth">Birth name</string>
+    <string name="name_type_aka">Also known as</string>
+    <string name="name_type_immigrant">Immigrant name</string>
+    <string name="name_type_maiden">Maiden name</string>
+    <string name="name_type_married">Married name</string>
+    <string name="label_name_type">Type</string>
+    <string name="name_type_none">(no type)</string>
     <string name="names_add">Name</string>
+    <string name="names_shown_in">In the charts:</string>
+    <string name="names_chart_name">The name in the charts:</string>
+    <string name="refns_title">References (REFN)</string>
+    <string name="label_refn">Reference</string>
     <plurals name="names_removed_citations">
         <item quantity="one">Saving also removes the source cited for the removed names</item>
         <item quantity="other">Saving also removes the %1$d sources cited for the removed names</item>
@@ -318,6 +339,12 @@
     <string name="image_not_on_image">Not on this image</string>
     <string name="image_someone_else">Someone else on it</string>
     <string name="image_nobody_found">Nobody found</string>
+    <string name="image_portrait">Portrait</string>
+    <string name="image_use_as_portrait">Use as portrait</string>
+    <string name="image_is_portrait">This is the portrait of %1$s.</string>
+    <string name="image_change_crop">Change the crop</string>
+    <string name="image_not_portrait">Not the portrait</string>
+    <string name="image_crop_hint">Drag the frame to move it, its corner to make it larger or smaller.</string>
 
     <!-- Desktop file dialogs -->
     <string name="dialog_save">Save</string>
@@ -328,6 +355,22 @@
     <string name="nav_documents">Documents</string>
     <string name="nav_info">Info</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_charts">Charts</string>
+    <string name="charts_fan">Fan</string>
+    <string name="charts_fan_title">Descendants of %1$s</string>
+    <string name="charts_legend">* born   † died   ⚭ married or partner</string>
+    <string name="charts_fan_hint">tap someone to put them in the middle, the middle for a parent</string>
+    <string name="charts_no_one">Select someone in the tree: the charts show their family.</string>
+    <string name="charts_zoom_fit">Fit</string>
+    <string name="charts_pedigree">Ancestors</string>
+    <string name="charts_pedigree_title">Ancestors of %1$s</string>
+    <string name="charts_pedigree_legend">* born   † died</string>
+    <string name="charts_pedigree_hint">tap someone to put them in the middle, the middle for a child</string>
+    <string name="charts_collapse">%1$s %2$s: %3$d times in this chart</string>
+    <string name="charts_family">Chart</string>
+    <string name="charts_family_title">%1$s and descendants</string>
+    <string name="charts_family_hint">tap someone to put them at the top, the top for a parent</string>
+    <string name="charts_generations">%1$d generations</string>
     <string name="documents_empty">Newsletters and other documents will appear here.</string>
     <string name="info_how_title">How it works</string>
     <string name="info_how_text">The tree shows the descendants. Tap a person to see their details, relatives, notes and media, or show their ancestors.</string>
@@ -336,7 +379,70 @@
     <string name="settings_account">Account</string>
     <string name="settings_reload_text">The tree and the documents anew from the service, with the changes made elsewhere.</string>
     <string name="settings_export_title">Export</string>
-    <string name="settings_export_text">The whole tree as a GEDCOM file, for other genealogy programs.</string>
+    <string name="settings_export_text">The whole tree as a GEDCOM file.</string>
     <string name="settings_export_unavailable">Exporting is possible in the desktop and web apps.</string>
 
+    <!-- Sources and citations -->
+    <string name="problem_citation_no_source">A citation needs a source</string>
+    <string name="problem_citation_page_invalid">A page is one line of at most %1$d characters</string>
+    <string name="problem_citation_quality_invalid">The quality is 0, 1, 2 or 3</string>
+    <string name="person_sources_tab">Sources (%1$d)</string>
+    <string name="person_add_citation">Cite a source</string>
+    <string name="person_no_citations">No sources cited</string>
+    <string name="citation_title">Citation</string>
+    <string name="citation_new">Cite a source</string>
+    <string name="label_source">Source</string>
+    <string name="label_page">Page</string>
+    <string name="label_quality">Quality</string>
+    <string name="citation_search">Search sources</string>
+    <string name="citation_no_sources">No sources yet: they come with a GEDCOM import</string>
+    <string name="citation_delete_confirm">Remove this citation?</string>
+    <string name="citation_line">Source: %1$s</string>
+    <string name="quality_none">(none)</string>
+    <string name="quality_0">0: unreliable</string>
+    <string name="quality_1">1: questionable</string>
+    <string name="quality_2">2: secondary evidence</string>
+    <string name="quality_3">3: primary evidence</string>
+    <string name="note_target">Note: %1$s</string>
+    <string name="label_user_name">Name</string>
+    <string name="label_language">Language</string>
+    <string name="users_title">Users</string>
+    <string name="users_text">Invite people, change what they may do, block them or remove their account.</string>
+    <string name="users_invite">Invite</string>
+    <string name="users_invite_title">Invite someone</string>
+    <string name="users_edit_title">Change %1$s</string>
+    <string name="users_resend">Send the invite again</string>
+    <string name="users_block">Block</string>
+    <string name="users_unblock">Unblock</string>
+    <string name="users_self">(you)</string>
+    <string name="users_status_invited">invited</string>
+    <string name="users_status_active">active</string>
+    <string name="users_status_blocked">blocked</string>
+    <string name="users_may_edit">May edit</string>
+    <string name="users_may_upload_media">May upload media</string>
+    <string name="users_is_admin">Administrator</string>
+    <string name="users_delete_title">Delete %1$s?</string>
+    <string name="users_delete_text">This removes the account of %1$s (%2$s): they can no longer log in. Whom they invited keep their accounts. The family tree stays as it is.</string>
+    <string name="users_invite_sent">The invite is sent to %1$s</string>
+    <string name="users_deleted">%1$s is deleted</string>
+    <string name="problem_user_email_invalid">Give a valid email address</string>
+    <string name="problem_user_name_invalid">Give a name (one line)</string>
+    <string name="login_no_administrator">This family tree has no administrator who can log in yet.</string>
+    <string name="button_invite_administrator">Send the invite to the administrator</string>
+    <string name="message_administrator_invited">The email is sent to the administrator’s address</string>
+    <string name="import_gedcom">Import GEDCOM</string>
+    <string name="import_importing">Importing…</string>
+    <string name="import_choose_file">Choose a GEDCOM file</string>
+    <string name="import_replace">Replace all</string>
+    <string name="import_add">Add (an additions file)</string>
+    <string name="import_replace_warning">This deletes the whole tree, including what was edited in the Studio since the last import, and replaces it by the file. Export first to keep a copy.</string>
+    <string name="import_add_text">Adds the records of the file; its references (such as @I144@) refer to the records in the tree.</string>
+    <string name="import_mark">Mark of the records</string>
+    <string name="message_imported">Imported: %1$d individuals, %2$d families (%3$d messages)</string>
+    <string name="problem_import_no_file">Choose a file</string>
+    <string name="problem_import_file_too_large">The file is too large</string>
+    <string name="problem_import_mark_invalid">A mark is 1 to 32 letters, digits, - or _</string>
+    <string name="upload_media">Upload media</string>
+    <string name="upload_token_title">Upload token</string>
+    <string name="upload_token_text">For the command line program (gedcom-import --upload-media), valid until %1$s. Run this in the shell before the upload:</string>
 </resources>

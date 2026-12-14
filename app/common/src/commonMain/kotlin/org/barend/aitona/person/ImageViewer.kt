@@ -12,9 +12,18 @@ import org.barend.aitona.resources.image_remove_arrow
 import org.barend.aitona.resources.image_not_on_image
 import org.barend.aitona.resources.image_someone_else
 import org.barend.aitona.resources.image_nobody_found
+import org.barend.aitona.resources.image_portrait
+import org.barend.aitona.resources.image_use_as_portrait
+import org.barend.aitona.resources.image_is_portrait
+import org.barend.aitona.resources.image_change_crop
+import org.barend.aitona.resources.image_not_portrait
+import org.barend.aitona.resources.image_crop_hint
+import org.barend.aitona.resources.button_save
+import org.barend.aitona.resources.button_cancel
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +52,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +66,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextMeasurer
@@ -88,6 +101,9 @@ private val WIDE = 720.dp
 @Composable
 fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onAction: (TreeAction) -> Unit, canEdit: Boolean) {
     val close = { onAction(TreeAction.CloseImage) }
+    item.sha256?.let { sha256 ->
+        LaunchedEffect(sha256, bitmap == null) { if (bitmap == null) onAction(TreeAction.LoadImage(sha256)) }
+    }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxSize(0.94f)) {
             Column(Modifier.padding(12.dp)) {
@@ -103,14 +119,21 @@ fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onActi
                 val onPlace: ((Double, Double) -> Unit)? = view.placing.takeIf { canEdit && !view.isSaving }?.let { person ->
                     { x, y -> onAction(TreeAction.SetArrow(person, x, y)) }
                 }
+                val cropping = view.cropping.takeIf { canEdit }
                 val image = @Composable { modifier: Modifier ->
                     Box(modifier, contentAlignment = Alignment.Center) {
-                        if (bitmap == null) CircularProgressIndicator()
-                        else ImageWithArrows(bitmap, item.people, numbers, view.placing.takeIf { canEdit }, onPlace)
+                        when {
+                            bitmap == null -> CircularProgressIndicator()
+                            cropping != null -> ImageWithCrop(bitmap, cropping, enabled = !view.isSaving) { onAction(TreeAction.ChangeCrop(it)) }
+                            else -> ImageWithArrows(bitmap, item.people, numbers, view.placing.takeIf { canEdit }, onPlace)
+                        }
                     }
                 }
                 val people = @Composable { modifier: Modifier ->
-                    PeopleOnImage(view, item.people, numbers, onAction, canEdit, modifier)
+                    Column(modifier.verticalScroll(rememberScrollState())) {
+                        if (canEdit && bitmap != null) PortraitActions(view, item, onAction)
+                        if (cropping == null) PeopleOnImage(view, item.people, numbers, onAction, canEdit)
+                    }
                 }
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val sideHeight = maxHeight * 0.4f
@@ -213,10 +236,9 @@ private fun PeopleOnImage(
     numbers: Map<Int, Int>,
     onAction: (TreeAction) -> Unit,
     canEdit: Boolean,
-    modifier: Modifier,
 ) {
     val small = MaterialTheme.typography.bodySmall
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(Res.string.image_on_this_image), style = MaterialTheme.typography.titleSmall)
         if (canEdit) Text(stringResource(Res.string.image_place_hint), style = small)
         for (person in people) {
@@ -254,6 +276,86 @@ private fun PeopleOnImage(
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             AddPerson(view, onAction)
         }
+    }
+}
+
+/**
+ * The Studio: the image as the individual's portrait. While the crop is chosen: save or cancel;
+ * else use it as the portrait, or change the crop, or no longer.
+ */
+@Composable
+private fun PortraitActions(view: ImageView, item: PersonMedia, onAction: (TreeAction) -> Unit) {
+    val small = MaterialTheme.typography.bodySmall
+    val enabled = !view.isSaving
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+        Text(stringResource(Res.string.image_portrait), style = MaterialTheme.typography.titleSmall)
+        if (view.cropping != null) {
+            Text(stringResource(Res.string.image_crop_hint), style = small)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onAction(TreeAction.SavePortrait) }, enabled = enabled) { Text(stringResource(Res.string.button_save)) }
+                TextButton(onClick = { onAction(TreeAction.CancelPortrait) }, enabled = enabled) { Text(stringResource(Res.string.button_cancel)) }
+            }
+        } else if (item.portrait) {
+            Text(stringResource(Res.string.image_is_portrait, view.names[view.individual] ?: "#${view.individual}"), style = small)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallAction(stringResource(Res.string.image_change_crop), enabled) { onAction(TreeAction.StartPortrait) }
+                SmallAction(stringResource(Res.string.image_not_portrait), enabled) { onAction(TreeAction.RemovePortrait) }
+            }
+        } else {
+            SmallAction(stringResource(Res.string.image_use_as_portrait), enabled) { onAction(TreeAction.StartPortrait) }
+        }
+        HorizontalDivider(Modifier.padding(top = 6.dp))
+    }
+}
+
+/** Where a drag that starts this close to the lower right corner of the crop resizes it */
+private val HANDLE = 24.dp
+
+/**
+ * The image with the crop of the portrait: darker outside it. Dragging inside the crop moves it;
+ * dragging its lower right corner resizes it, keeping its shape.
+ */
+@Composable
+private fun ImageWithCrop(bitmap: ImageBitmap, crop: Crop, enabled: Boolean, onCrop: (Crop) -> Unit) {
+    val current by rememberUpdatedState(crop)
+    val change by rememberUpdatedState(onCrop)
+    val drag = if (!enabled) Modifier else Modifier.pointerInput(bitmap) {
+        var resizing = false
+        detectDragGestures(
+            onDragStart = { start ->
+                val rect = fittedRect(size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height)
+                val corner = Offset(rect.left + ((current.x + current.w) * rect.width).toFloat(), rect.top + ((current.y + current.h) * rect.height).toFloat())
+                resizing = (start - corner).getDistance() <= HANDLE.toPx()
+            },
+        ) { pointer, amount ->
+            pointer.consume()
+            val rect = fittedRect(size.width.toFloat(), size.height.toFloat(), bitmap.width, bitmap.height)
+            if (rect.width <= 0f || rect.height <= 0f) return@detectDragGestures
+            val dx = amount.x / rect.width.toDouble()
+            val dy = amount.y / rect.height.toDouble()
+            change(if (resizing) current.resized(dy, bitmap.width, bitmap.height) else current.moved(dx, dy))
+        }
+    }
+    Canvas(Modifier.fillMaxSize().then(drag)) {
+        val rect = fittedRect(size.width, size.height, bitmap.width, bitmap.height)
+        drawImage(
+            bitmap,
+            dstOffset = IntOffset(rect.left.roundToInt(), rect.top.roundToInt()),
+            dstSize = IntSize(rect.width.roundToInt(), rect.height.roundToInt()),
+            filterQuality = FilterQuality.Medium,
+        )
+        val left = rect.left + (crop.x * rect.width).toFloat()
+        val top = rect.top + (crop.y * rect.height).toFloat()
+        val right = left + (crop.w * rect.width).toFloat()
+        val bottom = top + (crop.h * rect.height).toFloat()
+        val shade = Color.Black.copy(alpha = 0.5f)
+        drawRect(shade, Offset(rect.left, rect.top), Size(rect.width, top - rect.top))
+        drawRect(shade, Offset(rect.left, bottom), Size(rect.width, rect.bottom - bottom))
+        drawRect(shade, Offset(rect.left, top), Size(left - rect.left, bottom - top))
+        drawRect(shade, Offset(right, top), Size(rect.right - right, bottom - top))
+        drawRect(Color.White, Offset(left, top), Size(right - left, bottom - top), style = Stroke(2.dp.toPx()))
+        drawCircle(Color.White, 6.dp.toPx(), Offset(right, bottom))
+        drawCircle(PLACING_COLOR, 4.dp.toPx(), Offset(right, bottom))
     }
 }
 

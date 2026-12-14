@@ -131,6 +131,20 @@ class SessionStoreTest {
     }
 
     @Test
+    fun onlyWhatContinuesTheSessionIsStored() = runTest {
+        val store = LocalStorage(MemoryKeyValueStore().also { raw = it })
+        store.set(StorageEntries.SESSION, session(now + 3600, "r1"))
+        val text = raw.get("session").orEmpty()
+        assertTrue("r1" in text && "a@b.nl" in text, text)
+        assertFalse("permissions" in text || "\"name\"" in text, text)
+        val restored = store.get(StorageEntries.SESSION)
+        assertEquals("r1", restored?.refreshToken)
+        assertEquals(emptySet(), restored?.permissions)   // until the refresh at startup
+    }
+
+    private lateinit var raw: MemoryKeyValueStore
+
+    @Test
     fun logOutForgetsAtOnceAndEndsTheSessionAtTheService() = runTest {
         val store = store()
         advanceUntilIdle()
@@ -140,5 +154,17 @@ class SessionStoreTest {
         advanceUntilIdle()
         assertEquals(listOf("r1"), gateway.logouts)
         assertEquals(null, storage.get(StorageEntries.SESSION)?.refreshToken)
+    }
+
+    @Test
+    fun readingWithoutSessionOnlyInTheShowcase() = runTest {
+        val store = store()
+        advanceUntilIdle()
+        assertTrue(store.withReadToken { Result.success(it) }.exceptionOrNull() is NotLoggedInException)
+        val public = SessionStore(gateway, messages, storage, storeScope(), { now }, isPublic = true)
+        advanceUntilIdle()
+        assertEquals(null, public.withReadToken { Result.success(it) }.getOrThrow())
+        // Writing still needs a login
+        assertTrue(public.withIdToken { Result.success(it) }.exceptionOrNull() is NotLoggedInException)
     }
 }

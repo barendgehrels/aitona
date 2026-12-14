@@ -19,12 +19,25 @@ data class ImportResponse(
     val messageCount: Int,
     /** Additions: the XREF in the file of each new individual and family, and the XREF it got */
     val newXrefs: Map<String, String> = emptyMap(),
+    /** All names, the main ones and the others */
+    val names: Int = 0,
 )
 
 const val MAX_IMPORT_MESSAGES = 200
 
 /** The largest GEDCOM file the service accepts, in bytes */
 const val MAX_GEDCOM_BYTES = 50 * 1024 * 1024
+
+/** POST /import, for an administrator: the body is the GEDCOM file. GET /import: [ImportInfoResponse] */
+const val PATH_IMPORT = "import"
+
+/**
+ * The answer of GET /import, for an administrator. [canReplace]: an import may replace all data,
+ * because the database has no individuals yet or the var ALLOW_REPLACING_IMPORT is "true";
+ * otherwise only additions are accepted.
+ */
+@Serializable
+data class ImportInfoResponse(val canReplace: Boolean)
 
 /** The query parameter of POST /import that sets mark_tag of every record */
 const val IMPORT_MARK_PARAMETER = "mark"

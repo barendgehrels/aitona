@@ -24,12 +24,24 @@ import org.barend.aitona.person.MEDIA_TITLE_PARAMETER
 import org.barend.aitona.person.PATH_PERSON_MEDIA
 import org.barend.aitona.person.PATH_PERSON_MEDIA_CHANGE
 import org.barend.aitona.person.PATH_PERSON_MEDIA_ARROW
+import org.barend.aitona.person.PATH_PERSON_MEDIA_PORTRAIT
+import org.barend.aitona.person.MediaPortraitRequest
 import org.barend.aitona.person.PATH_PERSON_MEDIA_DELETE
 import org.barend.aitona.person.PATH_PERSON_MEDIA_PERSON
 import org.barend.aitona.person.contentTypeOf
 import org.barend.aitona.person.NoteRequest
 import org.barend.aitona.person.PATH_PERSON_NOTE
 import org.barend.aitona.person.PATH_PERSON_NOTE_DELETE
+import org.barend.aitona.person.PATH_PERSON_NOTE_MOVE
+import org.barend.aitona.person.MoveNoteRequest
+import org.barend.aitona.person.CitationRequest
+import org.barend.aitona.person.DeleteCitationRequest
+import org.barend.aitona.person.MoveCitationRequest
+import org.barend.aitona.person.SourcesResponse
+import org.barend.aitona.person.PATH_SOURCES
+import org.barend.aitona.person.PATH_PERSON_CITATION
+import org.barend.aitona.person.PATH_PERSON_CITATION_DELETE
+import org.barend.aitona.person.PATH_PERSON_CITATION_MOVE
 import org.barend.aitona.person.EventRequest
 import org.barend.aitona.person.NamesRequest
 import org.barend.aitona.person.PATH_PERSON_EVENT
@@ -56,6 +68,17 @@ interface TreeGateway {
 
     suspend fun deleteNote(request: DeleteNoteRequest): Result<PersonResponse>
 
+    suspend fun moveNote(request: MoveNoteRequest): Result<PersonResponse>
+
+    /** All sources, to cite one */
+    suspend fun sources(): Result<SourcesResponse>
+
+    suspend fun saveCitation(request: CitationRequest): Result<PersonResponse>
+
+    suspend fun deleteCitation(request: DeleteCitationRequest): Result<PersonResponse>
+
+    suspend fun moveCitation(request: MoveCitationRequest): Result<PersonResponse>
+
     /** Adds a new individual as a relative; the answer has the individual anew, and the tree's changes */
     suspend fun addRelative(request: AddRelativeRequest): Result<AddRelativeResponse>
 
@@ -71,6 +94,7 @@ interface TreeGateway {
 
     /** POST /person/media/arrow: the arrow to someone on an image; the individual's new details */
     suspend fun setArrow(request: MediaArrowRequest): Result<PersonResponse>
+    suspend fun setPortrait(request: MediaPortraitRequest): Result<PersonResponse>
 
     /** POST /person/media/person: someone else on an image, or no longer; the individual's new details */
     suspend fun linkMediaPerson(request: MediaPersonRequest): Result<PersonResponse>
@@ -87,13 +111,13 @@ interface TreeGateway {
 
 data class ExportedFile(val name: String, val text: String)
 
-/** Every call with the user's token. */
+/** Every call with the user's token; reading in the showcase without. */
 class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
-    override suspend fun tree(): Result<Genealogy> = session.withIdToken { idToken ->
+    override suspend fun tree(): Result<Genealogy> = session.withReadToken { idToken ->
         NetworkClient.postJson<Unit, TreeResponse>("tree", idToken = idToken).map { Genealogy(it) }
     }
 
-    override suspend fun person(id: Int): Result<PersonResponse> = session.withIdToken { idToken ->
+    override suspend fun person(id: Int): Result<PersonResponse> = session.withReadToken { idToken ->
         NetworkClient.postJson<PersonRequest, PersonResponse>("person", PersonRequest(id), idToken)
     }
 
@@ -101,7 +125,7 @@ class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
         NetworkClient.postJson<NamesRequest, PersonResponse>(PATH_PERSON_NAMES, request, idToken)
     }
 
-    override suspend fun media(sha256: String, variant: String): Result<ByteArray> = session.withIdToken { idToken ->
+    override suspend fun media(sha256: String, variant: String): Result<ByteArray> = session.withReadToken { idToken ->
         NetworkClient.getBytes("media/$sha256/$variant", idToken)
     }
 
@@ -119,6 +143,26 @@ class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
 
     override suspend fun deleteNote(request: DeleteNoteRequest): Result<PersonResponse> = session.withIdToken { idToken ->
         NetworkClient.postJson<DeleteNoteRequest, PersonResponse>(PATH_PERSON_NOTE_DELETE, request, idToken)
+    }
+
+    override suspend fun moveNote(request: MoveNoteRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<MoveNoteRequest, PersonResponse>(PATH_PERSON_NOTE_MOVE, request, idToken)
+    }
+
+    override suspend fun sources(): Result<SourcesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<Unit, SourcesResponse>(PATH_SOURCES, idToken = idToken)
+    }
+
+    override suspend fun saveCitation(request: CitationRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<CitationRequest, PersonResponse>(PATH_PERSON_CITATION, request, idToken)
+    }
+
+    override suspend fun deleteCitation(request: DeleteCitationRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<DeleteCitationRequest, PersonResponse>(PATH_PERSON_CITATION_DELETE, request, idToken)
+    }
+
+    override suspend fun moveCitation(request: MoveCitationRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<MoveCitationRequest, PersonResponse>(PATH_PERSON_CITATION_MOVE, request, idToken)
     }
 
     override suspend fun addRelative(request: AddRelativeRequest): Result<AddRelativeResponse> = session.withIdToken { idToken ->
@@ -148,17 +192,21 @@ class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
         NetworkClient.postJson<MediaArrowRequest, PersonResponse>(PATH_PERSON_MEDIA_ARROW, request, idToken)
     }
 
+    override suspend fun setPortrait(request: MediaPortraitRequest): Result<PersonResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<MediaPortraitRequest, PersonResponse>(PATH_PERSON_MEDIA_PORTRAIT, request, idToken)
+    }
+
     override suspend fun linkMediaPerson(request: MediaPersonRequest): Result<PersonResponse> = session.withIdToken { idToken ->
         NetworkClient.postJson<MediaPersonRequest, PersonResponse>(PATH_PERSON_MEDIA_PERSON, request, idToken)
     }
 
-    override suspend fun exportGedcom(): Result<ExportedFile> = session.withIdToken { idToken ->
+    override suspend fun exportGedcom(): Result<ExportedFile> = session.withReadToken { idToken ->
         NetworkClient.getTextFile(PATH_EXPORT, idToken).map { (name, text) -> ExportedFile(name ?: "aitona.ged", text) }
     }
 
     // Opened in the browser, which can't send the token: needs a signed link (step 4 of the plan)
 
-    override suspend fun mediaLink(sha256: String): Result<String> = session.withIdToken { idToken ->
+    override suspend fun mediaLink(sha256: String): Result<String> = session.withReadToken { idToken ->
         NetworkClient.postJson<MediaLinkRequest, MediaLinkResponse>(PATH_MEDIA_LINK, MediaLinkRequest(sha256), idToken).map { it.url }
     }
 }

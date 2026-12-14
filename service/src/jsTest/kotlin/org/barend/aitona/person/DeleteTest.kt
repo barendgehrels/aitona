@@ -12,6 +12,7 @@ import org.barend.aitona.importer.Integrity
 import org.barend.aitona.importer.PersonQuery
 import org.barend.aitona.importer.SqlExport
 import org.barend.aitona.testing.fakeD1
+import org.barend.aitona.testing.historyRows
 import org.barend.aitona.tree.TreeChild
 import org.barend.aitona.tree.TreeFamily
 import kotlin.test.Test
@@ -156,6 +157,18 @@ class DeleteTest {
         assertEquals(1, count(db, "gc_OBJE"))
         assertEquals(1, count(db, "gc_FAM WHERE id = 1 AND gcCHAN = '$changed'"))
         assertConsistent(db)
+    }
+
+    @Test
+    fun theHistoryHasTheDeletedRecords() = GlobalScope.promise {
+        val db = database()
+        deleteIndividual(db, DeleteIndividualRequest(5, preview = true), changed, userId = 2)
+        deleteIndividual(db, DeleteIndividualRequest(5, preview = false), changed, userId = 2)
+        deleteIndividual(db, DeleteIndividualRequest(6, preview = false), changed, userId = 2)
+        assertEquals(
+            listOf("2 delete gc_INDI 5 null", "2 delete gc_FAM 2 null", "2 delete gc_INDI 6 null", "2 update gc_FAM 3 members"),
+            historyRows(db),
+        )
     }
 
     @Test

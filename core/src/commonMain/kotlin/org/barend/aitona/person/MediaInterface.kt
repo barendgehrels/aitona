@@ -63,6 +63,45 @@ fun contentTypeOf(file: String, form: String? = null): String {
     return CONTENT_TYPES[extension] ?: form?.lowercase()?.trim()?.let { CONTENT_TYPES[it] } ?: "application/octet-stream"
 }
 
+const val CONTENT_TYPE_UNKNOWN = "application/octet-stream"
+
+// The types the service serves as they are. Anything else, above all SVG and HTML (they can
+// run a script on the service's origin, which is also the apps' origin), is served as
+// application/octet-stream, as a download.
+private val SAFE_CONTENT_TYPES = setOf(
+    "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif", "image/avif",
+    "image/bmp", "image/tiff", "application/pdf", "text/plain", "audio/mpeg", "audio/wav", "video/mp4",
+    "video/x-msvideo", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+)
+
+private fun baseType(contentType: String): String = contentType.substringBefore(';').trim().lowercase()
+
+/** [contentType] when it is safe to serve (with its charset), else application/octet-stream */
+fun safeContentType(contentType: String): String =
+    if (baseType(contentType) in SAFE_CONTENT_TYPES) contentType.trim() else CONTENT_TYPE_UNKNOWN
+
+/** Shown in the browser (images, PDF, sound, video, plain text); anything else is downloaded */
+fun isInlineContentType(contentType: String): Boolean {
+    val type = baseType(safeContentType(contentType))
+    return type.startsWith("image/") || type.startsWith("audio/") || type.startsWith("video/") ||
+        type == "application/pdf" || type == "text/plain"
+}
+
+private const val RFC5987_PLAIN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$&+-.^_`|~"
+
+/**
+ * The Content-Disposition of a file named [name]: inline or as a download, with an ASCII name
+ * (others replaced by '_') and the name itself in UTF-8 (RFC 6266), so "Łódź.jpg" works too.
+ */
+fun contentDisposition(name: String, isInline: Boolean): String {
+    val ascii = name.map { if (it.code in 0x20..0x7e && it != '"' && it != '\\') it else '_' }.joinToString("")
+    val encoded = name.encodeToByteArray().joinToString("") { byte ->
+        val char = (byte.toInt() and 0xff).toChar()
+        if (char in RFC5987_PLAIN) char.toString() else "%" + (byte.toInt() and 0xff).toString(16).uppercase().padStart(2, '0')
+    }
+    return "${if (isInline) "inline" else "attachment"}; filename=\"$ascii\"; filename*=UTF-8''$encoded"
+}
+
 /** Cloudflare Images can make a display copy of these */
 fun canHaveDisplay(contentType: String): Boolean =
     contentType in setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif", "image/avif")
@@ -89,6 +128,7 @@ data class MediaLinkResponse(val url: String)
 //   POST /person/media/delete   with DeleteMediaRequest: no longer linked to the individual
 //   POST /person/media/arrow    with MediaArrowRequest: the arrow to someone on an image
 //   POST /person/media/person   with MediaPersonRequest: someone else on the image (shares it), or no longer
+//   POST /person/media/portrait with MediaPortraitRequest: the individual's portrait, or no longer
 // The answer is the individual's new PersonResponse.
 
 const val PATH_PERSON_MEDIA = "person/media"
@@ -96,6 +136,7 @@ const val PATH_PERSON_MEDIA_CHANGE = "person/media/change"
 const val PATH_PERSON_MEDIA_DELETE = "person/media/delete"
 const val PATH_PERSON_MEDIA_ARROW = "person/media/arrow"
 const val PATH_PERSON_MEDIA_PERSON = "person/media/person"
+const val PATH_PERSON_MEDIA_PORTRAIT = "person/media/portrait"
 
 const val MEDIA_INDIVIDUAL_PARAMETER = "individual"
 const val MEDIA_NAME_PARAMETER = "name"
@@ -121,6 +162,15 @@ data class MediaArrowRequest(val individual: Int, val media: Int, val person: In
 /** Links image [media] (shown with [individual]) to [person] as well; with [remove] no longer, with their arrow */
 @Serializable
 data class MediaPersonRequest(val individual: Int, val media: Int, val person: Int, val remove: Boolean = false)
+
+/**
+ * Image [media] is the portrait of [individual], with [crop] (null: the whole image); another
+ * portrait of theirs no longer is. With [portrait] false it is no longer their portrait.
+ */
+@Serializable
+data class MediaPortraitRequest(val individual: Int, val media: Int, val portrait: Boolean = true, val crop: Crop? = null) {
+    val isValid: Boolean get() = crop?.isValid ?: true
+}
 
 private const val MAX_MEDIA_NAME_LENGTH = 120
 

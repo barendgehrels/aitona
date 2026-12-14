@@ -62,15 +62,19 @@ fun relativeSex(kind: RelativeKind, sex: String): String = when (kind) {
     else -> sex.takeIf { it == "M" || it == "F" } ?: "U"
 }
 
-/** Why the new relative cannot be added; null when they can (the service still checks the dates) */
+/**
+ * Why the new relative cannot be added; null when they can (the service still checks the dates).
+ * The name follows the rules of the names editor, and the birth and death those of the events
+ * editor, so that the relative can be edited afterward (and a '/' or a new line can't break the
+ * stored name or the GEDCOM export).
+ */
 fun relativeProblem(request: AddRelativeRequest): EditProblem? {
-    val fields = listOf(request.given, request.surname, request.birthDate, request.birthPlace, request.deathDate, request.deathPlace)
-    return when {
-        request.given.isBlank() && request.surname.isBlank() -> EditProblem.RELATIVE_NO_NAME
-        fields.any { it.trim().length > MAX_EVENT_FIELD_LENGTH } -> EditProblem.EVENT_FIELD_TOO_LONG
-        !request.kind.choosesFamily && request.family != null -> EditProblem.RELATIVE_FAMILY
-        else -> null
-    }
+    if (request.given.isBlank() && request.surname.isBlank()) return EditProblem.RELATIVE_NO_NAME
+    if (!request.kind.choosesFamily && request.family != null) return EditProblem.RELATIVE_FAMILY
+    namesProblem(listOf(NameEdit(given = request.given, surname = request.surname)))?.let { return it }
+    val birth = EventEdit(code = "BIRT", date = request.birthDate.trim(), place = request.birthPlace.trim())
+    val death = EventEdit(code = "DEAT", date = request.deathDate.trim(), place = request.deathPlace.trim())
+    return eventProblem(birth, isFamilyEvent = false) ?: eventProblem(death, isFamilyEvent = false)
 }
 
 // Deleting an individual (the Studio, a user with EDIT):

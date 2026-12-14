@@ -19,6 +19,7 @@ import org.barend.aitona.resources.error_enter_email
 import org.barend.aitona.resources.error_enter_email_first
 import org.barend.aitona.resources.error_enter_password
 import org.barend.aitona.resources.error_same_password
+import org.barend.aitona.resources.message_administrator_invited
 import org.barend.aitona.resources.message_password_changed
 import org.barend.aitona.resources.message_reset_sent
 
@@ -34,6 +35,8 @@ data class AccountUiState(
     val currentPasswordError: UiText? = null,
     val newPasswordError: UiText? = null,
     val isBusy: Boolean = false,
+    /** No active administrator: the login screen offers to send the invite to the configured one */
+    val canInviteAdministrator: Boolean = false,
 )
 
 sealed interface AccountAction {
@@ -46,6 +49,10 @@ sealed interface AccountAction {
     data class EditNewPassword(val text: String) : AccountAction
     data object ChangePassword : AccountAction
     data object LogOut : AccountAction
+    /** Asks the service whether there is an administrator */
+    data object CheckAdministrator : AccountAction
+    /** [language]: of the app, for the email */
+    data class InviteAdministrator(val language: String) : AccountAction
 }
 
 /** The login screen and the account menu, of both apps. */
@@ -74,6 +81,25 @@ class AccountViewModel(
             accountUiState.update { it.copy(newPassword = action.text, newPasswordError = null) }
         AccountAction.ChangePassword -> changePassword()
         AccountAction.LogOut -> logOut()
+        AccountAction.CheckAdministrator -> checkAdministrator()
+        is AccountAction.InviteAdministrator -> inviteAdministrator(action.language)
+    }
+
+    private fun checkAdministrator() {
+        viewModelScope.launch {
+            // Failing quietly: the login works without it, and the service may be an old one
+            val isNeeded = gateway.isFirstAdminNeeded().getOrDefault(false)
+            accountUiState.update { it.copy(canInviteAdministrator = isNeeded) }
+        }
+    }
+
+    private fun inviteAdministrator(language: String) {
+        busy {
+            gateway.inviteFirstAdmin(language).fold(
+                onSuccess = { messages.show(Res.string.message_administrator_invited) },
+                onFailure = { showError(it) },
+            )
+        }
     }
 
     private fun logIn() {

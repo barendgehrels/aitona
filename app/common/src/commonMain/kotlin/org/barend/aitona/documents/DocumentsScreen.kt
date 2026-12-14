@@ -15,17 +15,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.barend.aitona.foundation.AppIcons
+import org.barend.aitona.foundation.LanguageFlag
 import org.barend.aitona.foundation.MessageStore
+import org.barend.aitona.foundation.OpenRequestedUrls
 import org.barend.aitona.foundation.PageColumn
 import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.resources.Res
@@ -39,16 +41,16 @@ fun DocumentsScreen(
     gateway: DocumentsGateway,
     messages: MessageStore,
     modifier: Modifier = Modifier,
-    uriHandler: UriHandler = LocalUriHandler.current,
     /** One view model per key, such as per user */
     key: String? = null,
     /** The Reload of the settings */
     refresh: RefreshSignal? = null,
-    viewModel: DocumentsViewModel = viewModel(key = key) {
-        DocumentsViewModel(gateway, messages, openUrl = { uriHandler.openUri(it) }, refresh = refresh)
-    },
+    language: String = Locale.current.language,
+    viewModel: DocumentsViewModel = viewModel(key = key) { DocumentsViewModel(gateway, messages, language, refresh = refresh) },
 ) {
     val uiState by viewModel.documentsUiState.collectAsState()
+    LaunchedEffect(viewModel, language) { viewModel.onAction(DocumentsAction.Language(language)) }
+    OpenRequestedUrls(viewModel.urlRequests, messages)
     DocumentsContent(uiState, viewModel::onAction, modifier)
 }
 
@@ -136,7 +138,10 @@ private fun DocumentRow(document: DocumentEntry, isOpening: Boolean, onOpen: () 
             Icon(if (isImage) AppIcons.Image else AppIcons.Documents, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         }
         Column(Modifier.weight(1f)) {
-            Text(document.title, style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(document.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                document.language?.takeIf { it.isNotBlank() }?.let { LanguageFlag(it) }
+            }
             document.date?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -1,0 +1,16 @@
+{
+  "folders": [
+    {
+      "folder": "articles",
+      "title": "Artikelen",
+      "description": "Teksten over de familie",
+      "documents": [
+        {
+          "file": "bach-sample.pdf",
+          "title": "Een familie van musici",
+          "description": "Een familie van musici, een tekst (in het Engels) over Johann Sebastian Bach en zijn familie"
+        }
+      ]
+    }
+  ]
+}

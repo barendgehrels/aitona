@@ -69,9 +69,9 @@ fun main(args: Array<String>) {
         i++
     }
     migrations?.let { directory ->
-        for ((name, tables) in SqlExport.migrations) {
-            val file = File(directory, name)
-            file.writeText(SqlExport.migration(name, tables))
+        for (migration in SqlExport.migrations) {
+            val file = File(directory, migration.name)
+            file.writeText(SqlExport.migration(migration))
             println("Wrote $file")
         }
         return
@@ -82,7 +82,7 @@ fun main(args: Array<String>) {
     }
     uploadUrl?.let { url ->
         if (files.size != 1) fail("Expected one GEDCOM file")
-        val token = System.getenv(TOKEN_VARIABLE)?.takeIf { it.isNotBlank() } ?: fail("Set $TOKEN_VARIABLE to the service's IMPORT_TOKEN")
+        val token = System.getenv(TOKEN_VARIABLE)?.takeIf { it.isNotBlank() } ?: fail("Set $TOKEN_VARIABLE to an upload token: the Studio's settings, \"Upload media\"")
         val input = File(files[0])
         if (!input.isFile) fail("Cannot read $input")
         val dir = mediaDir?.let { File(it) }?.also { if (!it.isDirectory) fail("Not a directory: $it") }
@@ -125,8 +125,8 @@ fun main(args: Array<String>) {
     val db = result.database
     println(
         "Imported ${db.count(Schema.INDI)} individuals, ${db.count(Schema.FAM)} families, " +
-            "${db.count(Schema.EVEN)} events, ${db.count(Schema.SOUR)} sources, ${db.count(Schema.NOTE)} notes " +
-            "into $output (${result.messages.size} messages)",
+            "${db.count(Schema.EVEN)} events, ${db.count(Schema.NAME)} names, ${db.count(Schema.SOUR)} sources, " +
+            "${db.count(Schema.NOTE)} notes into $output (${result.messages.size} messages)",
     )
     println("Rows written (records and index entries, as D1 counts them): ${SqlExport.rowsWritten(db)}")
 }

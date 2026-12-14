@@ -11,14 +11,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * Real files: imported into SQLite, exported from there, and imported again, must give the same
- * data. The family files are not in the repository: tested only where they are.
- */
+/** The samples: imported into SQLite, exported from there, and imported again, must give the same data */
 class ExportTest {
-    /** The samples, and the family files that are there (data/family, in .gitignore) */
-    private val files = listOf("sample/555SAMPLE.GED", "sample/bach.ged") +
-        File("../data/family").listFiles { f -> f.extension.lowercase() == "ged" }.orEmpty().map { "family/${it.name}" }.sorted()
+    private val files = listOf("sample/555SAMPLE.GED", "sample/bach.ged")
 
     @Test
     fun exportFromSqliteImportsAsTheSameData() {

@@ -87,7 +87,7 @@ class PersonQueryTest {
         val anna = person(database(gedcom.path), 1)!!
         val occupation = anna.events.single { it.code == "OCCU" }
         assertEquals("organist", occupation.attribute)
-        assertEquals(listOf("In the church of Arnstadt"), occupation.notes)
+        assertEquals(listOf("In the church of Arnstadt"), occupation.notes.map { it.text })
         assertEquals(listOf("Own note" to null, "Family note" to 1), anna.notes.map { it.text to it.family })
         assertEquals("Portrait", anna.media.single().title)
         assertEquals("anna.jpg", anna.media.single().file)

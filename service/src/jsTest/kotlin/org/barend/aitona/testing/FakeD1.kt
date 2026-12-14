@@ -1,5 +1,6 @@
 package org.barend.aitona.testing
 
+import kotlinx.coroutines.await
 import org.barend.aitona.cloudflare.D1Database
 import org.barend.aitona.cloudflare.RateLimiter
 import org.barend.aitona.importer.Schema
@@ -82,3 +83,10 @@ private val createFakeRateLimiter: dynamic = js(
 
 /** A rate limiter that allows [limit] calls per key. */
 fun fakeRateLimiter(limit: Int): RateLimiter = createFakeRateLimiter(limit).unsafeCast<RateLimiter>()
+
+/** The rows of ai_edit_history, in their order: "user action table id detail" */
+suspend fun historyRows(db: D1Database): List<String> {
+    val rows: dynamic = db.prepare("SELECT user_id, at, action, table_name, record_id, detail FROM ai_edit_history ORDER BY id").all<Any>().await()
+    val results: Array<dynamic> = rows.results
+    return results.map { "${it.user_id} ${it.action} ${it.table_name} ${it.record_id} ${it.detail}" }
+}

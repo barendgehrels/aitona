@@ -3,6 +3,21 @@ package org.barend.aitona.person
 import org.barend.aitona.foundation.UiText
 import org.barend.aitona.foundation.uiText
 import org.barend.aitona.resources.Res
+import org.barend.aitona.resources.name_type_aka
+import org.barend.aitona.resources.name_type_birth
+import org.barend.aitona.resources.name_type_immigrant
+import org.barend.aitona.resources.name_type_maiden
+import org.barend.aitona.resources.name_type_married
+import org.barend.aitona.resources.problem_name_type_invalid
+import org.barend.aitona.resources.problem_name_use_twice
+import org.barend.aitona.resources.problem_use_in_invalid
+import org.barend.aitona.resources.problem_refn_empty
+import org.barend.aitona.resources.problem_refn_invalid
+import org.barend.aitona.resources.problem_refn_twice
+import org.barend.aitona.resources.problem_citation_no_source
+import org.barend.aitona.resources.problem_citation_page_invalid
+import org.barend.aitona.resources.problem_citation_quality_invalid
+import org.barend.aitona.resources.citation_line
 import org.barend.aitona.resources.event_adop
 import org.barend.aitona.resources.event_age
 import org.barend.aitona.resources.event_anul
@@ -129,6 +144,18 @@ private val NAME_LABELS: Map<String, StringResource> = mapOf(
     "_BIRN" to Res.string.name_birn,
 )
 
+private val NAME_TYPE_LABELS: Map<String, StringResource> = mapOf(
+    "birth" to Res.string.name_type_birth,
+    "aka" to Res.string.name_type_aka,
+    "immigrant" to Res.string.name_type_immigrant,
+    "maiden" to Res.string.name_type_maiden,
+    "married" to Res.string.name_type_married,
+)
+
+/** A name type (NAME.TYPE) in words: a standard one translated (any case), else as written */
+fun nameTypeLabel(type: String): UiText =
+    NAME_TYPE_LABELS[type.trim().lowercase()]?.let { uiText(it) } ?: UiText.Plain(type.trim())
+
 private fun String?.orNullIfBlank(): String? = this?.takeIf { it.isNotBlank() }
 
 /** "Birth", "Occupation": a kind of event in words */
@@ -157,7 +184,8 @@ fun eventDetails(event: PersonEvent, partner: String?): List<UiText> = buildList
     partner?.let { add(uiText(Res.string.event_with, it)) }
     event.age.orNullIfBlank()?.let { add(uiText(Res.string.event_age, it)) }
     event.cause.orNullIfBlank()?.let { add(uiText(Res.string.event_cause, it)) }
-    event.notes.mapNotNullTo(this) { it.orNullIfBlank()?.let(UiText::Plain) }
+    event.notes.mapNotNullTo(this) { it.text.orNullIfBlank()?.let(UiText::Plain) }
+    event.cited.mapTo(this) { uiText(Res.string.citation_line, citationText(it)) }
 }
 
 /** "Married name", or the tag itself */
@@ -178,6 +206,15 @@ fun EditProblem.text(): UiText = when (this) {
     EditProblem.NAME_SLASH -> uiText(Res.string.problem_name_slash)
     EditProblem.NAME_ONE_LINE -> uiText(Res.string.problem_name_one_line)
     EditProblem.NAME_TOO_LONG -> uiText(Res.string.problem_name_too_long, MAX_NAME_PART_LENGTH)
+    EditProblem.NAME_TYPE_INVALID -> uiText(Res.string.problem_name_type_invalid, MAX_NAME_TYPE_LENGTH)
+    EditProblem.NAME_USE_TWICE -> uiText(Res.string.problem_name_use_twice)
+    EditProblem.USE_IN_INVALID -> uiText(Res.string.problem_use_in_invalid)
+    EditProblem.REFN_TWICE -> uiText(Res.string.problem_refn_twice)
+    EditProblem.REFN_EMPTY -> uiText(Res.string.problem_refn_empty)
+    EditProblem.REFN_INVALID -> uiText(Res.string.problem_refn_invalid, MAX_REFN_LENGTH)
+    EditProblem.CITATION_NO_SOURCE -> uiText(Res.string.problem_citation_no_source)
+    EditProblem.CITATION_PAGE_INVALID -> uiText(Res.string.problem_citation_page_invalid, MAX_CITATION_PAGE_LENGTH)
+    EditProblem.CITATION_QUALITY_INVALID -> uiText(Res.string.problem_citation_quality_invalid)
     EditProblem.NOTE_EMPTY -> uiText(Res.string.problem_note_empty)
     EditProblem.NOTE_TOO_LONG -> uiText(Res.string.problem_note_too_long, MAX_NOTE_LENGTH)
     EditProblem.RELATIVE_NO_NAME -> uiText(Res.string.problem_relative_no_name)
@@ -187,8 +224,8 @@ fun EditProblem.text(): UiText = when (this) {
 /** The whole name, with prefix, suffix and nickname: "Dr. Johann Sebastian Bach Jr. \"Sebastian\"" */
 fun fullName(name: PersonName): String {
     val main = listOfNotNull(name.prefix.orNullIfBlank(), name.name.orNullIfBlank() ?: "?", name.suffix.orNullIfBlank())
-        .joinToString(" ")
-    val nickname = name.nickname.orNullIfBlank()
+        .joinToString(" ").let(::displayName)
+    val nickname = name.nickname.orNullIfBlank()?.let(::displayName)
     return if (nickname != null) "$main \"$nickname\"" else main
 }
 

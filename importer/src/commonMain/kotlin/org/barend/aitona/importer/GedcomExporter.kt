@@ -71,9 +71,6 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
     private val references = records(S.REFN)
     private val others = records(S.OTHER)
 
-    /** The sub lines of a note record are written once, at the first place that refers to it */
-    private val notesWithSubLines = HashSet<Int>()
-
     fun export(): String {
         header()
         for (indi in individuals.values) individual(indi)
@@ -81,7 +78,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         for (source in sources.values) source(source)
         for (repository in repositories.values) repository(repository)
         for (obje in objects.values) if (obje.isRecord()) objectRecord(obje)
-        for (note in notes.values) if (note.hasXref()) noteRecord(note)
+        for (note in notes.values) if (note.isNoteRecord()) noteRecord(note)
         submitter()
         out.line(0, "TRLR")
         return out.text()
@@ -113,6 +110,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         out.line(0, xrefs.of(S.INDI, indi), "INDI")
         for (name in namesOf(id)) name(name)
         for (field in listOf("SEX", "RIN", "RESN", "RFN", "AFN")) out.field(1, field, indi.text("gc$field"))
+        out.field(1, "_USE", indi.text(COLUMN_USE_IN))
         for (link in linked(S.LINK_INDI_EVEN, id)) events[link.id("even_id")]?.let { event(1, it) }
         for (link in familyLinksOfIndividual(id)) {
             val family = families[link.id("fam_id")] ?: continue
@@ -141,6 +139,8 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         name.text("gcSPFX")?.let { out.field(2, "SPFX", it) }
         name.text("gcSURN")?.takeIf { it != (surname ?: "") }?.let { out.field(2, "SURN", it) }
         name.text("gcNSFX")?.let { out.field(2, "NSFX", it) }
+        name.text("gcTYPE")?.let { out.field(2, "TYPE", it) }
+        out.field(2, "_USE", name.text(COLUMN_USE_IN))
         for (link in linked(S.LINK_NAME_CIT, name.id())) citationAt(2, link)
         for (link in linked(S.LINK_NAME_NOTE, name.id())) noteAt(2, link)
     }
@@ -225,7 +225,10 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
     }
 
     private fun noteRecord(note: Row) {
-        out.text(0, note.text("xref_id")!!, "NOTE", noteText(note))
+        out.text(0, xrefs.of(S.NOTE, note), "NOTE", noteText(note))
+        out.field(1, "_USE", note.text(COLUMN_USE_IN))
+        for (citation in linked(S.LINK_NOTE_CIT, note.id())) citationAt(1, citation)
+        for (reference in linked(S.LINK_NOTE_REFN, note.id())) referenceAt(1, reference)
         change(1, note)
     }
 
@@ -239,6 +242,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         out.field(sub, "TYPE", event.text("gcTYPE"))
         out.field(sub, "DATE", event.text("gcDate"))
         out.field(sub, "AGE", event.text("gcAge"))
+        out.field(sub, "_USE", event.text(COLUMN_USE_IN))
         val noteLinks = linked(S.LINK_EVEN_NOTE, id)
         val citationLinks = linked(S.LINK_EVEN_CIT, id)
         val placeNotes = noteLinks.filter { it.text("code") == "PLAC" }
@@ -321,17 +325,19 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         for (noteLink in linked(S.LINK_CIT_NOTE, citation.id())) noteAt(sub, noteLink)
     }
 
-    /** A note: a pointer to a note record, or the note itself; from the row of a link table with note_id */
+    /**
+     * A note: a pointer to a note record, or the note itself; from the row of a link table with
+     * note_id. Its sources and references are in the record: GEDCOM 5.5.1 has no place for them
+     * under a pointer, nor under a note written in place.
+     */
     private fun noteAt(level: Int, link: Row) {
         val note = notes[link.id("note_id")] ?: return
-        if (note.hasXref()) {
-            out.line(level, "NOTE", note.text("xref_id"))
-            if (!notesWithSubLines.add(note.id())) return
+        if (note.isNoteRecord()) {
+            out.line(level, "NOTE", xrefs.of(S.NOTE, note))
         } else {
             out.text(level, "NOTE", noteText(note))
+            out.field(level + 1, "_USE", note.text(COLUMN_USE_IN))
         }
-        for (citation in linked(S.LINK_NOTE_CIT, note.id())) citationAt(level + 1, citation)
-        for (reference in linked(S.LINK_NOTE_REFN, note.id())) referenceAt(level + 1, reference)
     }
 
     /** "(Research):text": the importer takes the type from there again */
@@ -350,6 +356,17 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
             out.line(level, "OBJE")
             objectLines(level + 1, obje)
         }
+        if (link.table == S.LINK_INDI_OBJE) portrait(level + 1, link)
+    }
+
+    /** An individual's portrait: _PRIM Y, with the _CROP in percent when it isn't the whole image */
+    private fun portrait(level: Int, link: Row) {
+        if (link.id("is_portrait") != 1) return
+        out.line(level, "_PRIM", "Y")
+        val crop = listOf("LEFT" to "crop_x", "TOP" to "crop_y", "WIDTH" to "crop_w", "HEIGHT" to "crop_h")
+            .map { (code, column) -> code to (link.real(column) ?: return) }
+        out.line(level, "_CROP")
+        for ((code, value) in crop) out.line(level + 1, code, percent(value))
     }
 
     private fun objectLines(level: Int, obje: Row) {
@@ -409,8 +426,11 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
     private val linkCache = HashMap<Table, Map<Int, List<Row>>>()
 
     /** The rows of a link table that belong to [ownerId], in the order given (the file's order) */
+    /** The links of an owner: in their order (`seq`) where the table has one, else as stored */
     private fun linked(table: Table, ownerId: Int): List<Row> =
-        linkCache.getOrPut(table) { group(table, table.columns[1].name, null) }[ownerId].orEmpty()
+        linkCache.getOrPut(table) {
+            group(table, table.columns[1].name, COLUMN_SEQ.takeIf { c -> table.columns.any { it.name == c } && table != S.LINK_INDI_FAM })
+        }[ownerId].orEmpty()
 
     private fun byOwner(table: Table, column: String, order: String? = null): (Int) -> List<Row> {
         val grouped = group(table, column, order)
@@ -420,7 +440,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
     /** Grouped by [column], each group in the order of [order] and else as given (stable) */
     private fun group(table: Table, column: String, order: String?): Map<Int, List<Row>> =
         rowsOf(table).filter { it.id(column) != null }
-            .let { rows -> if (order == null) rows else rows.sortedBy { it.id(order) ?: 0 } }
+            .let { rows -> if (order == null) rows else rows.sortedBy { it.id(order) ?: Int.MAX_VALUE } }
             .groupBy { it.id(column)!! }
 
     private fun Row.hasXref() = !text("xref_id").isNullOrBlank()
@@ -435,7 +455,17 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
             .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     }
 
-    private fun Row.isRecord() = hasXref() || id() in sharedObjects
+    /**
+     * An object written as a record: one with an XREF, a shared one, and one with notes, sources or
+     * references, which GEDCOM 5.5.1 only allows in a record (other programs, such as Gramps, drop
+     * them under an object written in place).
+     */
+    private fun Row.isRecord() = hasXref() || id() in sharedObjects ||
+        listOf(S.LINK_OBJE_NOTE, S.LINK_OBJE_CIT, S.LINK_OBJE_REFN).any { linked(it, id()).isNotEmpty() }
+
+    /** A note written as a record: one with an XREF, and one with sources or references (as objects) */
+    private fun Row.isNoteRecord() = hasXref() ||
+        listOf(S.LINK_NOTE_CIT, S.LINK_NOTE_REFN).any { linked(it, id()).isNotEmpty() }
 
     /** XREFs: the stored ones, or one made from the id when a record has none (an inline source) */
     private inner class Xrefs {
@@ -472,6 +502,14 @@ private fun Row.id(column: String = "id"): Int? = (get(column) as? Number)?.toIn
 private fun Row.id(): Int = id("id")!!
 private fun Row.text(column: String): String? = get(column)?.toString()
 private fun Row.real(column: String): Double? = (get(column) as? Number)?.toDouble()
+
+/** A part (0..1) in percent, with at most two decimals: 0.225 → "22.5" */
+internal fun percent(value: Double): String {
+    val hundredths = kotlin.math.round(value * 10000).toLong()
+    val whole = hundredths / 100
+    val decimals = (hundredths % 100).toString().padStart(2, '0').trimEnd('0')
+    return if (decimals.isEmpty()) "$whole" else "$whole.$decimals"
+}
 
 /** 52.1 as N52.1, -4.25 as W4.25: at most six decimals, never an exponent */
 internal fun coordinate(value: Double, positive: Char, negative: Char): String {

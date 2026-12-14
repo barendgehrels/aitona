@@ -1,6 +1,7 @@
 package org.barend.aitona.tree
 
 import kotlinx.serialization.Serializable
+import org.barend.aitona.person.Crop
 
 /**
  * The answer of POST /tree (no request body): the index of the whole family tree, enough to build
@@ -23,7 +24,21 @@ data class TreeIndividual(
     val sex: String? = null,
     val birth: TreeEvent? = null,
     val death: TreeEvent? = null,
+    /** Their portrait, when it has a display copy; null otherwise */
+    val portrait: TreePortrait? = null,
+    /** Where they are used, or not: "-family" leaves them out of the family chart (see UseIn.kt) */
+    val useIn: String? = null,
+    /** Their names checked for a chart (or more), instead of the main name */
+    val names: List<TreeName> = emptyList(),
 )
+
+/** A name checked for [useIn], such as "fan": the name without slashes, and its surname */
+@Serializable
+data class TreeName(val name: String? = null, val surname: String? = null, val useIn: String? = null)
+
+/** A portrait: the image (its display copy, by [sha256]) and the part of it; [crop] null for the whole image */
+@Serializable
+data class TreePortrait(val sha256: String, val crop: Crop? = null)
 
 /** A birth or death: the GEDCOM date as written, its sort date (see sortDateYear), and the place. */
 @Serializable
@@ -40,6 +55,8 @@ data class TreeFamily(
     val wife: Int? = null,
     /** In the order of the GEDCOM file */
     val children: List<TreeChild> = emptyList(),
+    /** The first marriage (MARR) of the family; null without one */
+    val married: TreeEvent? = null,
 )
 
 @Serializable

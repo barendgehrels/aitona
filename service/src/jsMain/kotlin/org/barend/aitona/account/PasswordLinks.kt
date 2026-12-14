@@ -7,6 +7,7 @@ import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.decodeBody
 import org.barend.aitona.foundation.jsonResponse
 import org.barend.aitona.foundation.nowIso
+import org.barend.aitona.foundation.ipLimitKey
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.requireWithinLimit
 import web.http.Response
@@ -33,7 +34,7 @@ private fun deadLink(reason: String): ServiceException {
 /** The user of [token], if the link can still be used for [purpose]. */
 private suspend fun requireLinkUser(call: Call, token: String, purpose: TokenPurpose): User {
     // The login limiter, under its own key: a visit takes a few calls (ACCOUNT_LIMITER is for emails)
-    requireWithinLimit(call.env.LOGIN_LIMITER, "LOGIN_LIMITER", "link:${call.clientIp}")
+    requireWithinLimit(call.env.LOGIN_LIMITER, "LOGIN_LIMITER", "link:" + ipLimitKey(call.clientIp))
     val db = requireDb(call.env)
     val found = findPasswordToken(db, token)
     val user = found?.let { findUser(db, it.userId) }

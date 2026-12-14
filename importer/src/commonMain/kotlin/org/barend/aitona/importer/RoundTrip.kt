@@ -10,7 +10,7 @@ object RoundTrip {
         if (name == "id" || (name.endsWith("_id") && name != "xref_id") || column.name == COLUMN_MARK_TAG) return false
         // An inline source becomes a source record, with an XREF
         if (table == S.SOUR && name == "xref_id") return false
-        // CHAN is written for records only (GEDCOM has it nowhere else); the importer skips that of a note record
+        // CHAN is written for records only (GEDCOM has it nowhere else), so not for a note written in place
         if (column.name == COLUMN_CHAN && table !in listOf(S.INDI, S.FAM, S.SOUR, S.REPO, S.OBJE)) return false
         return column.type != ColumnType.BLOB
     }
@@ -25,7 +25,9 @@ object RoundTrip {
             for (column in table.columns.filter { compared(table, it) }) {
                 val before = values(first, table, column)
                 val after = values(second, table, column)
-                if (before != after) {
+                // A note or object with sources becomes a record, with an XREF: the ones before stay
+                val onlyGained = column.name == "xref_id" && table in listOf(S.NOTE, S.OBJE) && after.containsAll(before)
+                if (before != after && !onlyGained) {
                     val lost = (before - after.toSet()).take(3)
                     val gained = (after - before.toSet()).take(3)
                     add("${table.name}.${column.name}: ${before.size} values, then ${after.size}; lost $lost, gained $gained")

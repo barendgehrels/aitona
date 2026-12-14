@@ -123,9 +123,12 @@ guessed. Passwords are different (below).
   on):
   - At least 10 characters, at most 128. Any character is allowed, including spaces, so a
     sentence works as a password ("Grandpa Charles came from Dover").
-  - Not one from a short built-in list of the most common passwords (`wachtwoord123`,
-    `1234567890`, `qwertyuiop` and the like), and not the user's own email address or name, or
-    `SITE_NAME`.
+  - Not one from a short list of the most common passwords (`wachtwoord`, `1234567890`,
+    `qwertyuiop` and the like, in `service/passwords/common-passwords.txt`, to extend as you
+    like), also not with digits or symbols added before or after (`Welkom2026!`, `2026welkom`)
+    or standing for letters (`P@ssw0rd123`); and not the
+    user's own email address or name, or `SITE_NAME`. The service checks the list; the apps
+    show its answer.
   - No composition rules ("a capital, a lowercase letter, a digit and a special character"):
     NIST advises against them. They make passwords harder to remember, but not much harder to
     guess, because people answer them the same way (`Welkom2026!`). Length helps more.
@@ -159,7 +162,9 @@ The header carries a key id (`kid`).
   download, unlike Firebase's tokens.
 - **Rotating the secret:** put the old one in `TOKEN_SECRET_PREVIOUS` and a new one in
   `TOKEN_SECRET`. New tokens get the new key id; tokens with the old one are still accepted
-  until they expire (an hour later), and then `TOKEN_SECRET_PREVIOUS` can go.
+  until they expire (an hour later), and then `TOKEN_SECRET_PREVIOUS` can go. A token valid for
+  longer than an hour is refused, whatever its signature. **After a leak** the old secret never
+  goes in `TOKEN_SECRET_PREVIOUS`: whoever has it could sign tokens with it.
 - The token is not stored. Blocking someone and a new password take effect at once anyway: every
   call reads the user's row (`requireUser`), which must be active, and a token issued before the
   row's `tokens_valid_after` is refused.
@@ -192,10 +197,10 @@ The header carries a key id (`kid`).
    `POST /users/invite`.
 2. The worker adds the row (`invited`, without a password) and a password token (`invite`,
    14 days).
-3. It sends the invite email, with a link to the invite page (below). The text is in Dutch and
-   names who invited them, for example: subject "Uitnodiging voor de stamboom Bach", body
-   "Johann heeft je uitgenodigd … Kies hier je wachtwoord: <link>. Deze link is 14 dagen
-   geldig." Its `Reply-To` is the inviter's address, so a reply reaches a person.
+3. It sends the invite email, with a link to the invite page (below). The text is in the invited
+   person's language and names who invited them, for example: subject "Invitation for Bach
+   Family Tree", body "Johann invited you to Bach Family Tree. Choose your password with the
+   link below … The link is valid for 14 days and works once." Its `Reply-To` is the inviter's address, so a reply reaches a person.
 
 An address with a row already is refused (`INVITE`). For someone whose invite expired, the
 administrator sends it again (`POST /users/resend`).
@@ -208,7 +213,7 @@ the form), but not their texts.
 
 | | Invite | Forgotten password |
 |---|---|---|
-| Link in the email | `<PUBLIC_URL>/invite#token=<token>` | `<PUBLIC_URL>/password#token=<token>` |
+| Link in the email | `<WORKER_URL>/invite#token=<token>` | `<WORKER_URL>/password#token=<token>` |
 | Page | "Welcome to the family tree: Johann invited you. Choose your password." It shows the name and address the invite is for. | "Choose a new password for <address>." |
 | Form sends | `POST /invite/accept {token, password}` | `POST /password/set {token, password}` |
 | Token purpose | `invite` (14 days) | `reset` (1 hour) |
@@ -228,7 +233,7 @@ On both pages:
   as is an invite token on `/password/set`.
 - **Saving the form** checks the token (it exists, hasn't expired, has the right purpose) and the
   password rules, stores the hash, deletes the token and ends all sessions of the user. Then the
-  page links to `APP_URL`, if it is set.
+  page links to the Studio (`STUDIO_URL`).
 
 Choosing the password through the invite link also proves the address: no separate email
 verification.
@@ -275,8 +280,9 @@ current permissions, so a change by the administrator reaches the app within the
 
 ### Managing users (administrator)
 
-`GET /users` lists them, `POST /users/update {id, name?, mayEdit?, mayUploadMedia?, isAdmin?,
-status?}` changes a name or permissions, or blocks and unblocks, and `POST /users/resend {id}`
+The Studio's settings have this for an administrator. `GET /users` lists them,
+`POST /users/update {id, name?, mayEdit?, mayUploadMedia?, isAdmin?, status?, language?}` changes
+a name, permissions or the language of their emails, or blocks and unblocks, and `POST /users/resend {id}`
 sends the invite email again, with a new token (only for `invited` users); it names who invited
 them first. An administrator can't block themselves or take away their own `is_admin`, and no
 change may leave no active administrator. A change is written only while the user's status is
@@ -284,15 +290,20 @@ still the one the administrator saw: if the user accepted their invite meanwhile
 change is refused (409) and the screen reloads. Invites and resends count against
 `ACCOUNT_LIMITER` per administrator.
 
-Removing someone is blocking them: their sessions end, and their row stays, so the history of
-who invited whom stays complete.
+Blocking someone ends their sessions and keeps their row. `POST /users/delete {id}` removes the
+account: the row, its sessions and its links; whom they invited keep their accounts, without an
+inviter. Not for oneself, nor for the last active administrator.
 
 ### The first administrator
 
-There is nobody to invite them. `POST /users/invite` with the `IMPORT_TOKEN` as bearer token, and
-`isAdmin = true`, works only while no administrator is active (invited or blocked ones don't
-count). If the email failed, or its link expired, the same call sends the invite again to an
-invited administrator with that address: the first deploy can't lock itself out.
+There is nobody to invite them. The var `FIRST_ADMIN_EMAIL` names their address. While no
+administrator is active (invited or blocked ones don't count), `GET /first_admin` says so, and the
+login screen offers "Send the invite to the administrator": `POST /first_admin/invite` mails that
+address, never one the visitor typed, so whoever opens a new tree first can at most send a mail to
+the administrator's inbox (`ACCOUNT_LIMITER`, one key for all). A new address is invited as
+administrator; an invited one gets the invite again (the email failed, or its link expired); an
+active or blocked one becomes an active administrator again and gets the email for a new
+password. So when every administrator is blocked, the screen comes back: a way to recover.
 
 ## Emails
 
@@ -306,8 +317,9 @@ invited administrator with that address: the first deploy can't lock itself out.
 - **Locally, without `RESEND_API_KEY`,** the worker writes the email with its link to the log
   instead of sending it, so the flows can be tested with curl and `wrangler dev`.
 - A failure of Resend is `SEND_MAIL`, except for `/password_reset`, which always answers OK.
-- **All emails together** count against `MAIL_LIMITER` (one key, 10 a minute), so no route can
-  use up the Resend quota.
+- **The emails** count against `MAIL_LIMITER`, 10 a minute for the resets (which anyone can
+  ask for) and 10 for the invites (only administrators), so no route can use up the Resend
+  quota, and a flood of resets doesn't stop the invites.
 
 ## Security
 
@@ -327,14 +339,26 @@ These are the rules that Firebase took care of before. Each gets a unit test.
   no web page can make its visitors' browsers call the service.
 - **Rate limits:**
   - `LOGIN_LIMITER`, keyed per IP address *and* per email address: guessing one person's password
-    from many addresses is slowed down too.
+    from many addresses is slowed down too. `/change_password` is limited per user, under its
+    own key.
+  - **Lock:** after 10 wrong passwords in a row from one network (an IPv4 address, or an IPv6
+    /64; `ai_login_failures`) a login from there is refused for a minute, and each next wrong one
+    doubles that, up to a day, with the same error as a wrong password, even for the right one.
+    Only that network: someone guessing locks out themselves, not the member, who logs in from
+    their own. `/change_password` counts in the same way. A good password starts the count of its
+    network again; a new password by email ends every lock of the user. A wrong password is
+    counted after the answer, so the time doesn't tell which addresses have an account.
   - `ACCOUNT_LIMITER` per IP address on `/password_reset` (3 a minute).
   - `LOGIN_LIMITER` per IP address, under its own key, on the `info`, `accept` and `set` endpoints
     of the two pages: a visit takes a few calls, which the emails' limit of 3 would refuse.
-  - `MAIL_LIMITER` for all emails together, and the reset email at most once per 5 minutes per
+  - `READ_LIMITER` per user (per IP address, by its /64 for IPv6, in a public tree) on `/tree`
+    and the links of originals and documents (30 a minute each). A public tree's visitors without
+    a login get a tree of at most a minute old, from the isolate, so they don't read every row
+    each time. `EXPORT_LIMITER` on `/export`, 2 a minute. `UPLOAD_LIMITER` per user on media
+    uploads (10 in 10 seconds; the CLI waits and tries again). Media whose bytes are stored
+    already are not written to R2 or sent to Cloudflare Images again.
+  - `MAIL_LIMITER` for the resets and for the invites apart, and the reset email at most once per 5 minutes per
     user, in one transaction, so a burst sends one.
-  - `/change_password` counts against the user's `/login` limit: the current password can be
-    guessed there too.
   - At most one reset email per 5 minutes per user, so nobody can flood a mailbox.
 - **Secrets only in the worker:** `TOKEN_SECRET`, `MEDIA_LINK_SECRET`, `RESEND_API_KEY`.
 - **Before deploying,** a review of the account code against this list.
@@ -356,9 +380,13 @@ These are the rules that Firebase took care of before. Each gets a unit test.
 | `POST /change_password` | user | `ChangePasswordRequest(currentPassword, password)` | `AccountResponse` |
 | `POST /me` | user | – | `MeResponse(email, name, permissions)` |
 | `GET /users` | `MANAGE_USERS` | – | `UsersResponse` |
-| `POST /users/invite` | `MANAGE_USERS`, or `IMPORT_TOKEN` for the first administrator | `InviteRequest(email, name, mayEdit, mayUploadMedia, isAdmin)` | `UserInfo` |
+| `POST /users/invite` | `MANAGE_USERS` | `InviteRequest(email, name, mayEdit, mayUploadMedia, isAdmin, language)` | `UserInfo` |
 | `POST /users/update` | `MANAGE_USERS` | `UpdateUserRequest` | `UserInfo` |
 | `POST /users/resend` | `MANAGE_USERS` | `ResendRequest(id)` | – |
+| `POST /users/delete` | `MANAGE_USERS` | `DeleteUserRequest(id)` | – |
+| `GET /first_admin` | anyone | – | `FirstAdminResponse(isNeeded)` |
+| `POST /first_admin/invite` | anyone, while no administrator is active; `ACCOUNT_LIMITER` | `FirstAdminRequest(language)` | – |
+| `POST /upload_token` | `UPLOAD_MEDIA` | – | `UploadTokenResponse(token, expiresAt)` |
 | `POST /media/link` | `VIEW_MEDIA` | `MediaLinkRequest(sha256)` | `MediaLinkResponse(url)` |
 
 `AccountResponse(idToken, refreshToken, email, name, permissions)`: the app knows at once
@@ -373,12 +401,20 @@ access token.
 | `/tree`, `/person` | a user with `VIEW` |
 | `GET /media/…/display` | a user with `VIEW_MEDIA` |
 | `GET /media/…/original` | a signed link (below) |
-| `/import` | `IMPORT_TOKEN` (the CLI), or a user with `EDIT` |
-| `POST /media`, `/media/missing` | `IMPORT_TOKEN` (the CLI), or a user with `UPLOAD_MEDIA` |
+| `/import` | a user with `MANAGE_USERS`: it replaces what everyone edited |
+| `POST /media`, `/media/missing` | a user with `UPLOAD_MEDIA`, or their upload token (the CLI) |
+| `POST /person/media` | a user with `EDIT` and `UPLOAD_MEDIA`, or their upload token |
 
-`TREE_PUBLIC` is a switch for public data only: the Bach sample, locally or as a deployed demo
-Worker with its own D1 and R2, readable without logging in. Changing the data still needs the
-`IMPORT_TOKEN` or a user with permission. Never set it on a Worker with the family's data.
+An upload token (`ai_upload_tokens`) is for the CLI, which uploads the media of a GEDCOM file:
+"Upload media" in the Studio's settings gives one, valid for 6 hours. It is stored as a hash, one
+per user; on every request its user must still be active and have the permissions. Blocking or
+deleting the user ends it. Every change has a user behind it, in the log too: there is no shared
+secret with write access.
+
+`VIEWER_PUBLIC` is a switch for public data only: a showcase, locally or as a deployed demo
+Worker with its own D1 and R2. Its Viewer reads without logging in; its Studio is as for any
+tree, and changing the data still needs a user with permission. Never set it on a Worker with
+the family's data.
 
 ### Opening an original: a short-lived link
 
@@ -429,17 +465,19 @@ wrong current password), `TOO_MANY_REQUESTS` (114).
 ## Configuration
 
 - **Vars:**
-  - `PUBLIC_URL`: the worker's own address, for the links in the emails. A var, not taken from
+  - `WORKER_URL`: the worker's own address, for the links in the emails. A var, not taken from
     the request, so a forged `Host` header can't change the links.
-  - `SITE_NAME`: the name in the emails and on the two pages, for example "Stamboom Bach".
-  - `MAIL_FROM`: the sender, for example `Stamboom Bach <stamboom@<domain>>`, on a domain
+  - `SITE_NAME`: the name in the emails and on the two pages, for example "Bach Family Tree".
+  - `MAIL_FROM`: the sender, for example `Bach Family Tree <bach@<domain>>`, on a domain
     that is verified in Resend. The invite's `Reply-To` is the
     inviter's address; the reset email has none.
-  - `APP_URL` (optional): the web app, linked from the two pages.
+  - `STUDIO_URL` (optional): the Studio, linked from the two pages. By default `WORKER_URL`
+    with `/studio/`, where a deployed worker serves it; none locally.
+  - `FIRST_ADMIN_EMAIL`: the first administrator's address (see above).
   - `PASSWORD_ITERATIONS` (optional, default 100,000): see [Passwords](#passwords).
 - **Secrets:** `TOKEN_SECRET` (random, 32 bytes; `TOKEN_SECRET_PREVIOUS` only while rotating),
-  `RESEND_API_KEY` (optional locally), `MEDIA_LINK_SECRET` (random, 32 bytes), `IMPORT_TOKEN` (as
-  now). Locally all of these in `service/.env`.
+  `RESEND_API_KEY` (optional locally), `MEDIA_LINK_SECRET` (random, 32 bytes). Locally all of
+  these in `service/.env`.
 - **Bindings:** `LOGIN_LIMITER` and `ACCOUNT_LIMITER` (`[[ratelimits]]`), as now.
 - **Removed:** `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY`. Nothing to set up in a Firebase
   console.
@@ -477,6 +515,10 @@ Step 1 was written for Firebase; this plan replaces part of it.
   new here: the blueprint's interface, DataStore on Android, iOS and the desktop,
   `localStorage` on the web. Refreshes go one at a time, so two calls don't both use the same
   refresh token.
+  - **Only what continues the session** is stored: the two tokens and the email. The name and
+    the permissions come with the refresh at startup, so until it answers (or offline) the
+    menus that need a permission stay hidden. Besides the session, the store keeps where the
+    user was: the selected individual, what the tree's nodes show, and the chart.
   - **One store per app** (`~/.aitona/aitona-viewer.preferences_pb` and `…-studio…` on the
     desktop, a name prefix on the web): if the Studio and the Viewer shared a session, one app's
     refresh would make the other's token the previous one, which the worker takes for a stolen
@@ -503,8 +545,8 @@ Step 1 was written for Firebase; this plan replaces part of it.
 2. **Both apps:** local storage, `SessionStore`, the login screen, the account menu, the token
    on every call.
 3. **Studio:** the Users screen.
-4. **Media:** signed links for originals; later the CLI logging in as a user instead of the
-   `IMPORT_TOKEN`.
+4. **Media:** signed links for originals; the CLI with a user's upload token (the
+   `IMPORT_TOKEN` is gone).
 
 ## Decided
 

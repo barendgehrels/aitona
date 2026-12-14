@@ -27,6 +27,8 @@ class SessionStore(
     private val storage: LocalStorage,
     private val scope: CoroutineScope,
     private val nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds },
+    /** The showcase: reading needs no login (the service has VIEWER_PUBLIC) */
+    val isPublic: Boolean = false,
 ) {
     val session: StateFlow<Session>
         field = MutableStateFlow(Session())
@@ -90,6 +92,13 @@ class SessionStore(
         val retriedWith = session.value
         return call(retried).onFailure { if (isSessionExpired(it)) expire(retriedWith) }
     }
+
+    /**
+     * A call that only reads (the tree, media, documents): as [withIdToken], but in the showcase
+     * without a session it goes without token.
+     */
+    suspend fun <T> withReadToken(call: suspend (idToken: String?) -> Result<T>): Result<T> =
+        if (isPublic && !session.value.hasSession) call(null) else withIdToken(call)
 
     /**
      * Logs out: at once on this device, and at the service in the background. Offline, the

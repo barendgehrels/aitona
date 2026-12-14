@@ -105,3 +105,27 @@ unused inline notes and objects. Deleting a note, image or name becomes one `DEL
   database hands out the id, and the XREF follows from it. An additions import takes
   `sqlite_sequence` into account as well.
 - `gedcom-import --check` should find nothing but unused notes and objects.
+
+## Later migrations
+
+A migration that is applied never changes, so later tables and columns come in a new one: a
+column says in which (`Column.since` in `Schema.kt`), and is added with `ALTER TABLE ADD COLUMN`,
+after the common columns `mark_tag` and `gcCHAN`.
+
+- **`0002_types_and_order.sql`**:
+  - `gc_NAME.gcTYPE`: GEDCOM `NAME.TYPE` (`birth`, `aka`, `immigrant`, `maiden`, `married`, or a
+    value of one's own).
+  - `seq` in every link table of notes and citations (`link_*_NOTE`, `link_*_CIT`): their order
+    per owner, from 1. The migration fills it in the order of `id`, the importer in the order
+    of the file; the queries and the GEDCOM export follow it.
+  - `ai_users.language`: the language of a user's emails (`en`, `nl`, …), chosen in the invite;
+    empty means English.
+  - `ai_upload_tokens`: a new table, the upload tokens of the CLI (`docs/ACCOUNTS-PLAN.md`): one
+    per user, as a hash, with `created_at` and `expires_at`; deleted with their user.
+- **`0005_edit_history.sql`**: `ai_edit_history`, who changed what and when, instead of one
+  `mark_tag` per record (README.md, "Edit history").
+- **`0006_login_failures.sql`**: `ai_users.failed_logins` and `locked_until`, the lock after too
+  many wrong passwords (`docs/ACCOUNTS-PLAN.md`, "Rate limits").
+- **`0007_login_failures_per_network.sql`**: `ai_login_failures`, the same lock per user *and*
+  network, so that someone guessing can't lock the member out; the two columns of 0006 are
+  dropped again. A column that a later migration drops says so in `Schema.kt` (`droppedIn`).

@@ -1,15 +1,16 @@
 {
   "folders": [
     {
-      "folder": "music",
-      "title": "Music",
-      "description": "Sheet music of the family's compositions",
+      "folder": "articles",
+      "title": "Articles",
+      "description": "Texts about the family",
       "documents": [
         {
-          "file": "bach-bwv-846.pdf",
-          "title": "Prelude in C major, BWV 846",
-          "date": "1722-01-01",
-          "description": "From the Well-Tempered Clavier, Book I"
+          "file": "bach-sample.pdf",
+          "title": "A Family of Musicians",
+          "date": "2026-12-12",
+          "description": "A Family of Musicians, a text about Johann Sebastian Bach and his family",
+          "language": "en"
         }
       ]
     }

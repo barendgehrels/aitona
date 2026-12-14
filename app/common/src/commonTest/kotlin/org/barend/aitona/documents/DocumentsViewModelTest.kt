@@ -2,7 +2,9 @@ package org.barend.aitona.documents
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -20,8 +22,10 @@ import kotlin.test.assertTrue
 private class FakeDocumentsGateway(var result: Result<DocumentsIndex>) : DocumentsGateway {
     val linked = mutableListOf<String>()
     var loads = 0
-    override suspend fun documents(): Result<DocumentsIndex> {
+    val languages = mutableListOf<String>()
+    override suspend fun documents(language: String): Result<DocumentsIndex> {
         loads++
+        languages += language
         return result
     }
     override suspend fun link(path: String): Result<String> {
@@ -53,7 +57,8 @@ class DocumentsViewModelTest {
 
     @Test
     fun theTopIsShownAtOnce() = runTest(dispatcher) {
-        val viewModel = DocumentsViewModel(FakeDocumentsGateway(Result.success(index)), MessageStore())
+        val gateway = FakeDocumentsGateway(Result.success(index))
+        val viewModel = DocumentsViewModel(gateway, MessageStore(), language = "nl")
         assertTrue(viewModel.documentsUiState.value.isLoading)
         advanceUntilIdle()
         val state = viewModel.documentsUiState.value
@@ -61,6 +66,12 @@ class DocumentsViewModelTest {
         assertEquals(listOf(about), state.documents)
         assertTrue(state.isLoaded)
         assertFalse(state.isLoading)
+        assertEquals(listOf("nl"), gateway.languages)
+        // The same language again loads nothing; another one loads the titles in that one
+        viewModel.onAction(DocumentsAction.Language("nl"))
+        viewModel.onAction(DocumentsAction.Language("de"))
+        advanceUntilIdle()
+        assertEquals(listOf("nl", "de"), gateway.languages)
     }
 
     @Test
@@ -85,7 +96,8 @@ class DocumentsViewModelTest {
     fun aDocumentInAFolderOpensByItsPath() = runTest(dispatcher) {
         val gateway = FakeDocumentsGateway(Result.success(index))
         val opened = mutableListOf<String>()
-        val viewModel = DocumentsViewModel(gateway, MessageStore(), openUrl = { opened += it })
+        val viewModel = DocumentsViewModel(gateway, MessageStore())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.urlRequests.urls.collect { opened += it } }
         advanceUntilIdle()
         viewModel.onAction(DocumentsAction.OpenFolder("graves"))
         viewModel.onAction(DocumentsAction.OpenFolder("bach"))

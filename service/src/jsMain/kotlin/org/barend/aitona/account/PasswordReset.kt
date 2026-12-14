@@ -1,10 +1,7 @@
 package org.barend.aitona.account
 
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.promise
 import org.barend.aitona.foundation.Call
+import org.barend.aitona.foundation.afterResponse
 import org.barend.aitona.foundation.decodeBody
 import org.barend.aitona.foundation.jsonResponse
 import org.barend.aitona.foundation.requireDb
@@ -16,20 +13,12 @@ import web.http.Response
  * and at most once per RESET_INTERVAL_SECONDS. The answer is always the same and comes at once:
  * the work goes on after it (waitUntil), so neither the answer nor its time tells who is invited.
  */
-@OptIn(DelicateCoroutinesApi::class)
 suspend fun handlePasswordReset(call: Call): Response {
     requireWithinIpLimit(call, call.env.ACCOUNT_LIMITER, "ACCOUNT_LIMITER")
     val body = call.decodeBody<PasswordResetRequest>()
     val email = normalizedEmail(body.email)
     if (isEmailValid(email)) {
-        // Unconfined, always: the runtime cancels continuations scheduled across requests
-        call.ctx.waitUntil(GlobalScope.promise(Dispatchers.Unconfined) {
-            try {
-                sendResetMail(call, email)
-            } catch (e: Throwable) {
-                console.error("Reset email failed: ${e.message}")
-            }
-        })
+        call.afterResponse("Reset email") { sendResetMail(call, email) }
     }
     return jsonResponse(EmptyResponse())
 }
@@ -45,12 +34,19 @@ private suspend fun sendResetMail(call: Call, email: String) {
         console.warn("Reset email for user ${user.id} not sent: the user is ${user.status}, not $USER_STATUS_ACTIVE")
         return
     }
+    sendResetMail(call, user)
+}
+
+/** The reset email to active [user], unless one was sent within RESET_INTERVAL_SECONDS */
+internal suspend fun sendResetMail(call: Call, user: User) {
+    val db = requireDb(call.env)
     val token = createPasswordToken(db, user.id, TokenPurpose.RESET, notWithinSeconds = RESET_INTERVAL_SECONDS)
     if (token == null) {
         console.warn("Reset email for user ${user.id} not sent: one was sent less than ${RESET_INTERVAL_SECONDS / 60} minutes ago")
         return
     }
-    val publicUrl = publicUrl(call.env)
-    sendMail(call.env, publicUrl, resetMail(user.email, user.name, siteName(call.env), passwordLink(publicUrl, PAGE_PASSWORD, token)))
+    val workerUrl = workerUrl(call.env)
+    val texts = loadTexts(call.env, user.language)
+    sendMail(call.env, workerUrl, resetMail(texts, user.email, user.name, siteName(call.env), passwordLink(workerUrl, PAGE_PASSWORD, token, texts.language)), MailKind.RESET)
     console.log("Reset email sent for user ${user.id}")
 }

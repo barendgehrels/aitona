@@ -1,44 +1,61 @@
 package org.barend.aitona.media
 
+import kotlin.js.Promise
+import kotlin.js.json
 import kotlinx.coroutines.await
 import org.barend.aitona.account.Permission
-import org.barend.aitona.account.requireImportTokenOr
 import org.barend.aitona.account.requireReader
+import org.barend.aitona.account.requireUploader
 import org.barend.aitona.foundation.Call
-import org.barend.aitona.foundation.ERROR_CODE_MEDIA_LINK
-import org.barend.aitona.foundation.isTreePublic
 import org.barend.aitona.foundation.ERROR_CODE_GENERAL
+import org.barend.aitona.foundation.ERROR_CODE_MEDIA_LINK
 import org.barend.aitona.foundation.ServiceException
-import org.barend.aitona.foundation.headersOf
+import org.barend.aitona.foundation.decodeBody
+import org.barend.aitona.foundation.fileResponse
+import org.barend.aitona.foundation.isViewerPublic
 import org.barend.aitona.foundation.jsonResponse
+import org.barend.aitona.foundation.nowIso
+import org.barend.aitona.foundation.readBody
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.requireImages
 import org.barend.aitona.foundation.requireMedia
+import org.barend.aitona.foundation.requireWithinCallerLimit
 import org.barend.aitona.foundation.serviceJson
 import org.barend.aitona.importer.Schema
+import org.barend.aitona.person.CONTENT_TYPE_UNKNOWN
+import org.barend.aitona.person.History
 import org.barend.aitona.person.MAX_MEDIA_BYTES
 import org.barend.aitona.person.MEDIA_DISPLAY
 import org.barend.aitona.person.MEDIA_DISPLAY_SIZE
 import org.barend.aitona.person.MEDIA_FILE_PARAMETER
+import org.barend.aitona.person.MEDIA_LINK_SECONDS
 import org.barend.aitona.person.MEDIA_LINK_SIGNATURE_PARAMETER
 import org.barend.aitona.person.MEDIA_ORIGINAL
 import org.barend.aitona.person.MediaUploadResponse
 import org.barend.aitona.person.MissingMediaRequest
 import org.barend.aitona.person.MissingMediaResponse
 import org.barend.aitona.person.canHaveDisplay
+import org.barend.aitona.person.changeDate
 import org.barend.aitona.person.contentTypeOf
 import org.barend.aitona.person.isValidSha256
+import org.barend.aitona.person.safeContentType
 import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Uint8Array
 import org.khronos.webgl.get
 import web.http.Response
-import web.http.ResponseInit
-import kotlin.js.Promise
-import kotlin.js.json
 
 private val MEDIA = Schema.MEDIA.name
 private const val MAX_FILE_LENGTH = 1000
 private const val DISPLAY_QUALITY = 80
+const val DISPLAY_CACHE_SECONDS = 24 * 60 * 60
+
+/** The body of /media/missing: a path and a sha256 per file, for some thousands of files */
+private const val MAX_MISSING_MEDIA_BODY_LENGTH = 2_000_000
+
+private external interface StoredMediaRow {
+    val id: Int
+    val sha256: String?
+}
 
 private external interface MediaRow {
     val file: String
@@ -46,12 +63,15 @@ private external interface MediaRow {
     val r2_key: String?
     val display_key: String?
     val content_type: String?
+    val width: Int?
+    val height: Int?
 }
 
 /** POST /media/missing: which of the given files must be uploaded, because they are new or changed */
 suspend fun handleMissingMedia(call: Call): Response {
-    requireImportTokenOr(call, Permission.UPLOAD_MEDIA)
-    val request = decode<MissingMediaRequest>(call)
+    requireUploader(call, Permission.UPLOAD_MEDIA)
+    // The paths of all media files: larger than other bodies
+    val request = call.decodeBody<MissingMediaRequest>(MAX_MISSING_MEDIA_BODY_LENGTH)
     // All rows at once: a few thousand at most, and no limit on bound parameters
     val stored = queryAll<MediaRow>(call, "SELECT file, sha256 FROM $MEDIA").associate { it.file to it.sha256 }
     val missing = request.files.filter { stored[it.file] != it.sha256 }.map { it.file }.distinct()
@@ -64,7 +84,8 @@ suspend fun handleMissingMedia(call: Call): Response {
  * 1024 px, made by Cloudflare Images. Uploading a path again replaces what it refers to.
  */
 suspend fun handleUploadMedia(call: Call): Response {
-    requireImportTokenOr(call, Permission.UPLOAD_MEDIA)
+    requireUploader(call, Permission.UPLOAD_MEDIA)
+    requireWithinCallerLimit(call, call.env.UPLOAD_LIMITER, "UPLOAD_LIMITER", "upload")
     val file = call.url.searchParams.get(MEDIA_FILE_PARAMETER)?.takeIf { it.isNotBlank() && it.length <= MAX_FILE_LENGTH }
         ?: throw ServiceException(ERROR_CODE_GENERAL, "Missing or invalid file", 400)
     val upload = readMediaBody(call, file)
@@ -76,13 +97,10 @@ internal class MediaUpload(val buffer: ArrayBuffer, val contentType: String, val
 
 /** The body of a media upload: not empty, not too large */
 internal suspend fun readMediaBody(call: Call, file: String): MediaUpload {
-    val declaredLength = call.request.headers.get("Content-Length")?.toLongOrNull()
-    if (declaredLength != null && declaredLength > MAX_MEDIA_BYTES) tooLarge()
-    val buffer = call.request.asDynamic().arrayBuffer().unsafeCast<Promise<ArrayBuffer>>().await()
-    if (buffer.byteLength > MAX_MEDIA_BYTES) tooLarge()
+    val buffer = readBody(call.request, MAX_MEDIA_BYTES, ::tooLarge)
     if (buffer.byteLength == 0) throw ServiceException(ERROR_CODE_GENERAL, "Empty file", 400)
     val declaredType = call.request.headers.get("Content-Type")?.substringBefore(';')?.trim()
-    val contentType = declaredType?.takeIf { it.isNotEmpty() && it != "application/octet-stream" } ?: contentTypeOf(file)
+    val contentType = safeContentType(declaredType?.takeIf { it.isNotEmpty() && it != CONTENT_TYPE_UNKNOWN } ?: contentTypeOf(file))
     return MediaUpload(buffer, contentType, sha256Hex(buffer))
 }
 
@@ -98,12 +116,16 @@ internal suspend fun storeMedia(call: Call, file: String, upload: MediaUpload): 
     val contentType = upload.contentType
     val sha256 = upload.sha256
     val originalKey = "$MEDIA_ORIGINAL/$sha256"
-    bucket.put(originalKey, buffer, json("httpMetadata" to json("contentType" to contentType))).await()
+    // The same bytes under another path: stored already, with their display copy (if it could be
+    // made), so neither R2 nor Cloudflare Images is used again
+    val known = db.prepare("SELECT display_key, width, height FROM $MEDIA WHERE sha256 = ? AND r2_key = ? ORDER BY id LIMIT 1")
+        .bind(sha256, originalKey).first<MediaRow>().await()
+    if (known == null) bucket.put(originalKey, buffer, json("httpMetadata" to json("contentType" to contentType))).await()
 
-    var displayKey: String? = null
-    var width: Int? = null
-    var height: Int? = null
-    if (canHaveDisplay(contentType)) {
+    var displayKey: String? = known?.display_key
+    var width: Int? = known?.width
+    var height: Int? = known?.height
+    if (displayKey == null && canHaveDisplay(contentType)) {
         val images = requireImages(call.env)
         try {
             val info = images.info(stream(buffer)).await()
@@ -123,40 +145,45 @@ internal suspend fun storeMedia(call: Call, file: String, upload: MediaUpload): 
         }
     }
 
-    db.prepare(
+    val upsert = db.prepare(
         """INSERT INTO $MEDIA (file, r2_key, display_key, content_type, byte_count, width, height, sha256)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(file) DO UPDATE SET r2_key = excluded.r2_key, display_key = excluded.display_key,
              content_type = excluded.content_type, byte_count = excluded.byte_count,
              width = excluded.width, height = excluded.height, sha256 = excluded.sha256""",
-    ).bind(file, originalKey, displayKey, contentType, buffer.byteLength, width, height, sha256).run().await()
+    ).bind(file, originalKey, displayKey, contentType, buffer.byteLength, width, height, sha256)
+    // Other bytes for a path in use: everyone who links it sees the new file, so it is in the history
+    val old = db.prepare("SELECT id, sha256 FROM $MEDIA WHERE file = ?").bind(file).first<StoredMediaRow>().await()
+    val history = old?.takeIf { it.sha256 != sha256 }?.let { History(call.user?.id, changeDate(nowIso())).updated(Schema.MEDIA, it.id, "file") }
+    db.batch(listOfNotNull(upsert, history?.let { db.prepare(it.sql).bind(*it.args.toTypedArray()) }).toTypedArray()).await()
 
     return MediaUploadResponse(file, sha256, buffer.byteLength.toLong(), displayKey != null, width, height)
 }
 
 /**
- * GET /media/<sha256>/original or /display: the file from R2. Its URL changes with its contents,
- * so it can be cached for good, by the reader's own app only (private).
+ * GET /media/<sha256>/original or /display: the file from R2. Its URL changes with its contents;
+ * a public tree's files are cached for good, private ones briefly (an original as long as its
+ * link, a display copy a day), so they don't stay in a browser's cache after access ends.
  */
 suspend fun handleGetMedia(call: Call, sha256: String, variant: String): Response {
     if (!isValidSha256(sha256) || variant !in setOf(MEDIA_ORIGINAL, MEDIA_DISPLAY)) notFound()
     requireMediaReader(call, sha256, variant)
     val row = requireDb(call.env)
-        .prepare("SELECT file, r2_key, display_key, content_type FROM $MEDIA WHERE sha256 = ? LIMIT 1")
+        .prepare("SELECT file, r2_key, display_key, content_type FROM $MEDIA WHERE sha256 = ? ORDER BY id LIMIT 1")
         .bind(sha256).first<MediaRow>().await() ?: notFound()
     val key = (if (variant == MEDIA_DISPLAY) row.display_key else row.r2_key) ?: notFound()
     val stored = requireMedia(call.env).get(key).await() ?: notFound()
-    val contentType = if (variant == MEDIA_DISPLAY) "image/webp" else row.content_type ?: "application/octet-stream"
-    val original = row.file.substringAfterLast('/').substringAfterLast('\\').replace("\"", "")
+    val contentType = if (variant == MEDIA_DISPLAY) "image/webp" else row.content_type ?: CONTENT_TYPE_UNKNOWN
+    val original = row.file.substringAfterLast('/').substringAfterLast('\\')
     val name = if (variant == MEDIA_DISPLAY) original.substringBeforeLast('.') + ".webp" else original
-    return Response(
-        stored.body.unsafeCast<web.http.BodyInit>(),
-        ResponseInit(headers = headersOf(
-            "Content-Type" to contentType,
-            "Content-Disposition" to "inline; filename=\"$name\"",
-            "Cache-Control" to "private, max-age=31536000, immutable",
-        )),
-    )
+    return fileResponse(stored.body.unsafeCast<web.http.BodyInit>(), contentType, name, mediaCacheControl(isViewerPublic(call.env), variant))
+}
+
+/** How long a browser keeps a media file: a public tree's for good, else briefly (see handleGetMedia) */
+fun mediaCacheControl(isPublic: Boolean, variant: String): String = when {
+    isPublic -> "public, max-age=31536000, immutable"
+    variant == MEDIA_DISPLAY -> "private, max-age=$DISPLAY_CACHE_SECONDS"
+    else -> "private, max-age=$MEDIA_LINK_SECONDS"
 }
 
 /**
@@ -164,7 +191,7 @@ suspend fun handleGetMedia(call: Call, sha256: String, variant: String): Respons
  * short-lived link (opened in the browser, which cannot send the token).
  */
 private suspend fun requireMediaReader(call: Call, sha256: String, variant: String) {
-    if (isTreePublic(call.env)) return
+    if (isViewerPublic(call.env)) return
     if (variant == MEDIA_ORIGINAL && call.url.searchParams.get(MEDIA_LINK_SIGNATURE_PARAMETER) != null) {
         if (!hasValidMediaLink(call, sha256)) {
             throw ServiceException(ERROR_CODE_MEDIA_LINK, "This link has expired: open the original again from Aitona", 403)
@@ -172,12 +199,6 @@ private suspend fun requireMediaReader(call: Call, sha256: String, variant: Stri
         return
     }
     requireReader(call, Permission.VIEW_MEDIA)
-}
-
-private suspend inline fun <reified T> decode(call: Call): T {
-    val text = (call.request.asDynamic().text() as Promise<String>).await()
-    return runCatching { serviceJson.decodeFromString<T>(text) }
-        .getOrElse { throw ServiceException(ERROR_CODE_GENERAL, "Invalid request", 400) }
 }
 
 private suspend fun <T> queryAll(call: Call, sql: String): List<T> {

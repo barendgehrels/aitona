@@ -32,7 +32,21 @@ enum class OnDelete(val sql: String) {
 /** A foreign key: the column refers to `id` of [table] */
 class Reference(val table: String, val onDelete: OnDelete)
 
-class Column(val name: String, val type: ColumnType, val references: Reference? = null)
+/**
+ * [since]: the migration that adds the column (SqlExport.migrations). A column of a later migration
+ * comes after the common columns, as ALTER TABLE ADD COLUMN puts it there. [droppedIn]: the
+ * migration that drops it again, if any; the column is kept here for the migrations before it.
+ */
+class Column(
+    val name: String,
+    val type: ColumnType,
+    val references: Reference? = null,
+    val since: Int = 1,
+    val droppedIn: Int? = null,
+) {
+    /** Whether the column exists after migration [migration] */
+    fun existsAfter(migration: Int): Boolean = since <= migration && (droppedIn == null || droppedIn > migration)
+}
 
 /**
  * A table. [imported]: filled by the importer from GEDCOM, with the common columns `mark_tag` and
@@ -46,15 +60,18 @@ class Table(
     indexed: List<String> = emptyList(),
     val unique: List<String> = emptyList(),
     val imported: Boolean = true,
+    /** The migration that creates the table (SqlExport.migrations) */
+    val since: Int = 1,
 ) {
     /** All columns, starting with `id`, for an imported table ending with the common columns. */
     val columns: List<Column> = buildList {
         add(Column("id", ColumnType.INTEGER))
-        addAll(columns)
+        addAll(columns.filter { it.since == 1 })
         if (imported) {
             add(Column(COLUMN_MARK_TAG, ColumnType.TEXT))
             add(Column(COLUMN_CHAN, ColumnType.TEXT))
         }
+        addAll(columns.filter { it.since > 1 }.sortedBy { it.since })
     }
 
     /** The columns that refer to another row */
@@ -69,24 +86,31 @@ class Table(
     fun column(name: String): Column =
         byLowerName[name.lowercase()] ?: throw IllegalArgumentException("Table ${this.name} has no column '$name'")
 
-    fun createSql(): String =
+    /** [upTo]: only the columns of that migration and before */
+    fun createSql(upTo: Int = Int.MAX_VALUE): String =
         "CREATE TABLE IF NOT EXISTS $name (" +
-            columns.joinToString(", ") { c ->
+            columns.filter { it.existsAfter(upTo) }.joinToString(", ") { c ->
                 val reference = c.references?.let { " REFERENCES ${it.table}(id) ON DELETE ${it.onDelete.sql}" }.orEmpty()
                 if (c.name == "id") "id INTEGER PRIMARY KEY AUTOINCREMENT" else "${c.name} ${c.type.sql}$reference"
             } + ")"
 
     fun indexSql(): List<String> =
         unique.map { "CREATE UNIQUE INDEX IF NOT EXISTS idx_${name}_${it.replace(", ", "_")} ON $name($it)" } +
-            indexed.map { "CREATE INDEX IF NOT EXISTS idx_${name}_$it ON $name($it)" }
+            indexed.map { "CREATE INDEX IF NOT EXISTS idx_${name}_${it.replace(", ", "_")} ON $name($it)" }
 }
 
 const val COLUMN_MARK_TAG = "mark_tag"
 const val COLUMN_CHAN = "gcCHAN"
 
-private fun int(name: String) = Column(name, ColumnType.INTEGER)
-private fun text(name: String) = Column(name, ColumnType.TEXT)
-private fun real(name: String) = Column(name, ColumnType.REAL)
+/**
+ * Where a record is used, or not (GEDCOM _USE): "fan, -family", see core's UseIn.kt. In gc_INDI,
+ * gc_NAME, gc_EVEN and gc_NOTE.
+ */
+const val COLUMN_USE_IN = "use_in"
+
+private fun int(name: String, since: Int = 1, droppedIn: Int? = null) = Column(name, ColumnType.INTEGER, since = since, droppedIn = droppedIn)
+private fun text(name: String, since: Int = 1, droppedIn: Int? = null) = Column(name, ColumnType.TEXT, since = since, droppedIn = droppedIn)
+private fun real(name: String, since: Int = 1) = Column(name, ColumnType.REAL, since = since)
 private fun blob(name: String) = Column(name, ColumnType.BLOB)
 private fun ref(name: String, table: String, onDelete: OnDelete = OnDelete.CASCADE) =
     Column(name, ColumnType.INTEGER, Reference(table, onDelete))
@@ -110,8 +134,14 @@ private fun link(a: String, b: String, vararg extra: Column): Table {
     val first = "${a.lowercase()}_id"
     val second = "${b.lowercase()}_id"
     val onDelete = if (b in OWNED_RECORDS) OnDelete.NO_ACTION else OnDelete.CASCADE
-    return Table("link_${a}_$b", listOf(ref(first, recordTable(a)), ref(second, recordTable(b), onDelete)) + extra)
+    val order = if (b in ORDERED_RECORDS) listOf(int(COLUMN_SEQ, since = 2)) else emptyList()
+    return Table("link_${a}_$b", listOf(ref(first, recordTable(a)), ref(second, recordTable(b), onDelete)) + extra + order)
 }
+
+/** The records whose links have an order of their own: `seq`, per owner, from 1 */
+private val ORDERED_RECORDS = setOf("NOTE", "CIT")
+
+const val COLUMN_SEQ = "seq"
 
 object Schema {
     val HEAD = Table("gc_HEAD", listOf(int("line"), int("gcLevel"), text("code"), text("contents")))
@@ -119,7 +149,7 @@ object Schema {
 
     val INDI = Table(
         "gc_INDI",
-        listOf(text("xref_id"), text("gcRIN"), text("gcSEX"), text("gcRESN"), text("gcRFN"), text("gcAFN")),
+        listOf(text("xref_id"), text("gcRIN"), text("gcSEX"), text("gcRESN"), text("gcRFN"), text("gcAFN"), text(COLUMN_USE_IN, since = 4)),
     )
     val FAM = Table("gc_FAM", listOf(text("xref_id"), text("gcRIN")))
     val EVEN = Table(
@@ -129,6 +159,7 @@ object Schema {
             text("gcAge"), text("gcPLAC"), text("gcFORM"), real("gcLATI"), real("gcLONG"),
             text("gcTYPE"), text("gcCAUS"), text("gcAGNC"), text("gcSTAT"), text("gcRESN"), text("gcTEMP"),
             text("HUSB_AGE"), text("WIFE_AGE"), ref("FAMC_FAM_ID", "gc_FAM", OnDelete.SET_NULL), text("gcADOP"),
+            text(COLUMN_USE_IN, since = 4),
         ),
     )
     val SOUR = Table(
@@ -143,10 +174,13 @@ object Schema {
         listOf(
             ref("indi_id", "gc_INDI"), text("code"), int("seq"), text("gcName"), text("gcGIVN"), text("gcSURN"),
             text("gcNPFX"), text("gcNSFX"), text("gcNICK"), text("gcSPFX"), text("searchname"),
+            // GEDCOM NAME.TYPE: birth, aka, immigrant, maiden, married, or a value of one's own
+            text("gcTYPE", since = 2),
+            text(COLUMN_USE_IN, since = 4),
         ),
         indexed = listOf("indi_id"),
     )
-    val NOTE = Table("gc_NOTE", listOf(text("xref_id"), text("gcNote"), text("notetype")))
+    val NOTE = Table("gc_NOTE", listOf(text("xref_id"), text("gcNote"), text("notetype"), text(COLUMN_USE_IN, since = 4)))
     val OBJE = Table(
         "gc_OBJE",
         listOf(
@@ -199,7 +233,16 @@ object Schema {
     val LINK_INDI_EVEN = link("INDI", "EVEN")
     val LINK_INDI_CIT = link("INDI", "CIT")
     val LINK_INDI_NOTE = link("INDI", "NOTE")
-    val LINK_INDI_OBJE = link("INDI", "OBJE")
+    /**
+     * is_portrait: 1 for the individual's portrait (GEDCOM _PRIM Y), at most one per individual.
+     * crop_x, crop_y, crop_w, crop_h: the part of the image that is the portrait, relative to its
+     * width and height (0..1, as the arrows; GEDCOM _CROP, in percent); null for the whole image.
+     */
+    val LINK_INDI_OBJE = link(
+        "INDI", "OBJE",
+        int("is_portrait", since = 3),
+        real("crop_x", since = 3), real("crop_y", since = 3), real("crop_w", since = 3), real("crop_h", since = 3),
+    )
     val LINK_INDI_REFN = link("INDI", "REFN")
     val LINK_INDI_OTHER = link("INDI", "OTHER")
 
@@ -309,6 +352,10 @@ object Schema {
             ref("invited_by", "ai_users", OnDelete.SET_NULL),
             text("created_at"), text("activated_at"), text("last_login_at"), int("tokens_valid_after"),
             ref("indi_id", "gc_INDI", OnDelete.SET_NULL),
+            // The language of their emails ("nl"); null for the default
+            text("language", since = 2),
+            // The lock after wrong passwords per account, replaced in 0007 by one per network (LOGIN_FAILURES)
+            int("failed_logins", since = 6, droppedIn = 7), text("locked_until", since = 6, droppedIn = 7),
         ),
         unique = listOf("email"),
         imported = false,
@@ -354,15 +401,61 @@ object Schema {
         imported = false,
     )
 
-    val programTables: List<Table> = listOf(MEDIA, USERS, SESSIONS, PASSWORD_TOKENS, ARROWS)
+    /**
+     * A token for uploading media with the CLI, instead of logging in: valid for a few hours, and
+     * on every request only while its user may upload. token_hash: SHA-256 of the token.
+     */
+    val UPLOAD_TOKENS = Table(
+        "ai_upload_tokens",
+        listOf(ref("user_id", "ai_users"), text("token_hash"), text("created_at"), text("expires_at")),
+        unique = listOf("token_hash"),
+        imported = false,
+        since = 2,
+    )
+
+    /**
+     * Who changed what, and when: one row per changed record, appended in the same transaction as
+     * the change; an import adds one row. user_id: of ai_users, without a reference, so the row
+     * keeps it when the user is deleted; NULL when unknown. at: ISO 8601 (UTC). action: insert,
+     * update or delete (of the record, or of the part the detail names), or import. table_name
+     * and record_id: the changed record (record_id NULL for an import). detail: what changed,
+     * such as the field names ("given, surname"), or the part ("link to individual 12").
+     */
+    val EDIT_HISTORY = Table(
+        "ai_edit_history",
+        listOf(int("user_id"), text("at"), text("action"), text("table_name"), int("record_id"), text("detail")),
+        indexed = listOf("table_name, record_id", "user_id"),
+        imported = false,
+        since = 5,
+    )
+
+    /**
+     * Wrong passwords of a user from one network (an IPv4 address, or an IPv6 /64), since the last
+     * good one from there, and until when (ISO) logging in from there is refused. Per network, so
+     * that someone guessing locks out only themselves, not the member. A new password by email
+     * removes the user's rows.
+     */
+    val LOGIN_FAILURES = Table(
+        "ai_login_failures",
+        listOf(ref("user_id", "ai_users"), text("network"), int("failures"), text("locked_until"), text("updated_at")),
+        unique = listOf("user_id, network"),
+        imported = false,
+        since = 7,
+    )
+
+    val programTables: List<Table> =
+        listOf(MEDIA, USERS, SESSIONS, PASSWORD_TOKENS, ARROWS, UPLOAD_TOKENS, EDIT_HISTORY, LOGIN_FAILURES)
 
     /** An individual's arrow on an image goes when they are no longer linked to it */
     private val ARROW_TRIGGER =
         "CREATE TRIGGER IF NOT EXISTS ${LINK_INDI_OBJE.name}_arrow AFTER DELETE ON ${LINK_INDI_OBJE.name} " +
             "BEGIN DELETE FROM ${ARROWS.name} WHERE indi_id = OLD.indi_id AND obje_id = OLD.obje_id; END"
 
+    /** The link tables with an order of their own (`seq` per owner), apart from link_INDI_FAM */
+    val orderedLinks: List<Table> get() = tables.filter { t -> t.name.startsWith("link_") && t != LINK_INDI_FAM && t.columns.any { it.name == COLUMN_SEQ } }
+
     /** DDL statements creating [of] (all tables, by default). */
-    fun createStatements(of: List<Table> = tables + programTables): List<String> =
-        of.map { it.createSql() } + of.flatMap { it.indexSql() } + triggers(of) +
+    fun createStatements(of: List<Table> = tables + programTables, upTo: Int = Int.MAX_VALUE): List<String> =
+        of.map { it.createSql(upTo) } + of.flatMap { it.indexSql() } + triggers(of) +
             listOfNotNull(ARROW_TRIGGER.takeIf { ARROWS in of && LINK_INDI_OBJE in of })
 }
