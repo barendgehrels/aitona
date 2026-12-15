@@ -19,6 +19,9 @@ const val USE_ANCESTORS = "ancestors"
 /** The family chart */
 const val USE_FAMILY = "family"
 
+/** The tree: an individual with "-tree" is not at its top level, but in the group "Left out" */
+const val USE_TREE = "tree"
+
 /** The charts, in the order of their tabs */
 val USE_CHARTS: List<String> = listOf(USE_FAN, USE_ANCESTORS, USE_FAMILY)
 

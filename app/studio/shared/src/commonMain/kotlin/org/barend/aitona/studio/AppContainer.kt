@@ -9,6 +9,8 @@ import org.barend.aitona.administration.CloudImportGateway
 import org.barend.aitona.administration.ImportGateway
 import org.barend.aitona.documents.CloudDocumentsGateway
 import org.barend.aitona.documents.DocumentsGateway
+import org.barend.aitona.info.CloudInfoGateway
+import org.barend.aitona.info.InfoGateway
 import org.barend.aitona.foundation.CloudSessionGateway
 import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.foundation.LocalStorage
@@ -29,6 +31,7 @@ class AppContainer(scope: CoroutineScope) {
     val accounts: AccountGateway = CloudAccountGateway(session)
     val tree: TreeGateway = CloudTreeGateway(session)
     val documents: DocumentsGateway = CloudDocumentsGateway(session)
+    val info: InfoGateway = CloudInfoGateway(session)
     val users: UsersGateway = CloudUsersGateway(session)
     val imports: ImportGateway = CloudImportGateway(session)
 }

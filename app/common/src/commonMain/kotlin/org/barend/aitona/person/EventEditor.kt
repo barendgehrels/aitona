@@ -2,7 +2,6 @@ package org.barend.aitona.person
 
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_cancel
-import org.barend.aitona.resources.button_delete
 import org.barend.aitona.resources.button_save
 import org.barend.aitona.resources.event_new
 import org.barend.aitona.resources.event_title
@@ -16,6 +15,20 @@ import org.barend.aitona.resources.label_place
 import org.barend.aitona.resources.label_age
 import org.barend.aitona.resources.label_cause
 import org.barend.aitona.resources.help_date_title
+import org.barend.aitona.resources.date_title
+import org.barend.aitona.resources.date_written_as
+import org.barend.aitona.resources.button_use
+import org.barend.aitona.resources.problem_date_invalid
+import org.barend.aitona.resources.problem_age_invalid
+import org.barend.aitona.resources.warning_age_birth
+import org.barend.aitona.resources.birth_from_age
+import org.barend.aitona.resources.label_wrong
+import org.barend.aitona.resources.birth_from_age_husband
+import org.barend.aitona.resources.birth_from_age_wife
+import org.barend.aitona.resources.label_husband_age
+import org.barend.aitona.resources.label_wife_age
+import org.barend.aitona.gedcom.ageFitsBirth
+import org.barend.aitona.gedcom.birthDateFromAge
 import org.barend.aitona.resources.help_age_title
 import org.barend.aitona.resources.event_delete_confirm
 import org.barend.aitona.resources.event_delete_confirm_sources
@@ -52,6 +65,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -90,11 +104,15 @@ private val AGE_HELP = listOf(
 fun EventEditor(
     draft: EventDraft,
     relations: Relations,
+    /** The types of one's own for the kind picker */
+    ownTypes: List<OwnEventType>,
     isSaving: Boolean,
     onChange: (EventDraft) -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
+    /** The note icon: for an event stored already */
+    notes: NoteAccess? = null,
 ) {
     Dialog(onDismissRequest = { if (!isSaving) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 640.dp)) {
@@ -115,14 +133,17 @@ fun EventEditor(
                         } else if (draft.family != null) {
                             Text(ownerText(draft.family, relations), style = MaterialTheme.typography.bodyMedium)
                         }
-                        Choice(
-                            label = stringResource(Res.string.label_kind),
-                            selected = eventLabel(draft.code).text(),
-                            options = draft.codes,
-                            text = { eventLabel(it).text() },
-                            onSelect = { onChange(draft.copy(code = it)) },
-                            enabled = enabled,
-                        )
+                        var picking by remember { mutableStateOf(false) }
+                        Column {
+                            Text(stringResource(Res.string.label_kind), style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(onClick = { picking = true }, enabled = enabled) { Text("${eventLabel(draft.code).text()} ▾") }
+                        }
+                        if (picking) {
+                            EventKindPicker(draft, relations.families, ownTypes, onSelect = {
+                                picking = false
+                                onChange(it)
+                            }, onCancel = { picking = false })
+                        }
                     }
                     if (draft.hasValue || draft.attribute.isNotEmpty()) {
                         Field(stringResource(Res.string.label_value), draft.attribute, enabled) { onChange(draft.copy(attribute = it)) }
@@ -130,24 +151,45 @@ fun EventEditor(
                     Field(stringResource(if (needsType(draft.code)) Res.string.label_type_required else Res.string.label_description), draft.type, enabled) {
                         onChange(draft.copy(type = it))
                     }
-                    OutlinedTextField(
-                        draft.date, { onChange(draft.copy(date = it)) }, label = { Text(stringResource(Res.string.label_date)) },
-                        trailingIcon = { Help(stringResource(Res.string.help_date_title), DATE_HELP) },
-                        singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
-                    )
+                    DateField(stringResource(Res.string.label_date), draft.date, enabled) { onChange(draft.copy(date = it)) }
                     Field(stringResource(Res.string.label_place), draft.place, enabled) { onChange(draft.copy(place = it)) }
+                    // A family event has the ages of husband and wife; an age of its own only when it has one
+                    val isFamilyEvent = draft.family != null
+                    // The ages of a family: labelled by the sex of the partner they are about
+                    val partners = draft.family?.let { relations.familyPartners[it] }
+                    val husbandLabelIsHusband = isHusbandAge(true, partners?.husband?.sex)
+                    val wifeLabelIsHusband = isHusbandAge(false, partners?.wife?.sex)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            draft.age, { onChange(draft.copy(age = it)) }, label = { Text(stringResource(Res.string.label_age)) },
-                            trailingIcon = { Help(stringResource(Res.string.help_age_title), AGE_HELP) },
-                            singleLine = true, enabled = enabled, modifier = Modifier.width(180.dp),
-                        )
+                        if (!isFamilyEvent || draft.age.isNotEmpty()) {
+                            AgeField(stringResource(Res.string.label_age), draft.age, enabled) { onChange(draft.copy(age = it)) }
+                        }
+                        if (isFamilyEvent) {
+                            AgeField(stringResource(if (husbandLabelIsHusband) Res.string.label_husband_age else Res.string.label_wife_age), draft.husbandAge, enabled) { onChange(draft.copy(husbandAge = it)) }
+                            AgeField(stringResource(if (wifeLabelIsHusband) Res.string.label_husband_age else Res.string.label_wife_age), draft.wifeAge, enabled) { onChange(draft.copy(wifeAge = it)) }
+                        }
                         if (draft.code == "DEAT" || draft.cause.isNotEmpty()) {
                             OutlinedTextField(
                                 draft.cause, { onChange(draft.copy(cause = it)) }, label = { Text(stringResource(Res.string.label_cause)) },
                                 singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+                    AgeNotes(draft.date, draft.age, Res.string.birth_from_age, relations.individual.birth)
+                    WrongCheck(
+                        draft.wrong, enabled,
+                        notes = notes?.let { access -> { NoteButton(access, draft.id?.let { NoteTarget(event = it) }, enabled) } },
+                    ) { onChange(draft.copy(wrong = it)) }
+                    if (isFamilyEvent) {
+                        AgeNotes(
+                            draft.date, draft.husbandAge,
+                            if (husbandLabelIsHusband) Res.string.birth_from_age_husband else Res.string.birth_from_age_wife,
+                            partners?.husband?.birth,
+                        )
+                        AgeNotes(
+                            draft.date, draft.wifeAge,
+                            if (wifeLabelIsHusband) Res.string.birth_from_age_husband else Res.string.birth_from_age_wife,
+                            partners?.wife?.birth,
+                        )
                     }
                 }
                 draft.problem?.let { Text(it.text(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -158,7 +200,7 @@ fun EventEditor(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!draft.isNew) {
-                        OutlinedButton(onClick = onDelete, enabled = !isSaving) { Text(stringResource(Res.string.button_delete)) }
+                        DeleteButton(onDelete, !isSaving)
                     }
                     if (isSaving) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.weight(1f))
@@ -178,6 +220,88 @@ internal fun ownerText(family: Int?, relations: Relations): String = when (famil
         ?: relations.childrenOfFamily[family].orEmpty().takeIf { it.isNotEmpty() }
             ?.let { children -> stringResource(Res.string.owner_family_without_partner_with, children.joinToString(", ")) }
         ?: stringResource(Res.string.owner_family_without_partner)
+}
+
+/**
+ * A date: typed, or made in the date dialog (the calendar icon). Below it, while typing, what is
+ * not a date, and a date that GEDCOM writes otherwise, with a button to write it so.
+ */
+@Composable
+internal fun DateField(label: String, date: String, enabled: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onChange: (String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    Column(modifier) {
+        OutlinedTextField(
+            date, onChange, label = { Text(label) },
+            trailingIcon = {
+                Row {
+                    IconButton(onClick = { picking = true }, enabled = enabled) {
+                        Icon(AppIcons.Calendar, contentDescription = stringResource(Res.string.date_title), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Help(stringResource(Res.string.help_date_title), DATE_HELP)
+                }
+            },
+            isError = !isValidDate(date),
+            singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+        )
+        if (!isValidDate(date)) {
+            Note(stringResource(Res.string.problem_date_invalid), isError = true)
+        } else {
+            standardDate(date)?.let { standard ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Note(stringResource(Res.string.date_written_as, standard), isError = false)
+                    TextButton(onClick = { onChange(standard) }, enabled = enabled) { Text(stringResource(Res.string.button_use)) }
+                }
+            }
+        }
+    }
+    if (picking) {
+        DateDialog(date, onDone = {
+            picking = false
+            onChange(it)
+        }, onCancel = { picking = false })
+    }
+}
+
+@Composable
+private fun AgeField(label: String, age: String, enabled: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        age, onChange, label = { Text(label) },
+        trailingIcon = { Help(stringResource(Res.string.help_age_title), AGE_HELP) },
+        isError = !isValidAge(age), singleLine = true, enabled = enabled, modifier = Modifier.width(180.dp),
+    )
+}
+
+/**
+ * Under an age: what is not an age, the birth date it gives ([born]), and a red warning when the
+ * age does not fit the birth date of the person ([birth]). Nothing when it fits, or when the birth
+ * date is not known.
+ */
+@Composable
+private fun AgeNotes(date: String, age: String, born: StringResource, birth: String?) {
+    if (!isValidAge(age)) {
+        Note(stringResource(Res.string.problem_age_invalid), isError = true)
+        return
+    }
+    birthDateFromAge(date, age)?.let { Note(stringResource(born, it), isError = false) }
+    if (ageFitsBirth(date, age, birth) == false) Note(stringResource(Res.string.warning_age_birth, birth.orEmpty()), isError = true)
+}
+
+/** Known to be wrong: kept, to show it was looked at, but not used for the tree and the charts */
+@Composable
+internal fun WrongCheck(wrong: Boolean, enabled: Boolean, notes: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        notes?.invoke()
+        Checkbox(wrong, onChange, enabled = enabled)
+        Text(stringResource(Res.string.label_wrong), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun Note(text: String, isError: Boolean) {
+    Text(
+        text, style = MaterialTheme.typography.bodySmall,
+        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

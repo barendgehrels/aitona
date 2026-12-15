@@ -1,5 +1,12 @@
 package org.barend.aitona.importer
 
+import org.barend.aitona.gedcom.GedcomDate
+import org.barend.aitona.gedcom.codeToSortDate
+import org.barend.aitona.gedcom.dateAgeToSortDate
+import org.barend.aitona.gedcom.daysInMonth
+import org.barend.aitona.gedcom.gedcomDateToSortDate
+import org.barend.aitona.gedcom.parseAge
+import org.barend.aitona.gedcom.parseGedcomDate
 import org.barend.aitona.importer.Schema as S
 
 internal const val LINE = "Line"
@@ -409,6 +416,11 @@ internal abstract class BaseImport(protected val imp: GedcomImporter, protected 
         db.current(table)[COLUMN_USE_IN] = useInValue(line)
     }
 
+    /** _WRONG Y: the current name or event is known to be wrong */
+    protected fun setWrong(table: Table, line: GedcomLine) {
+        if (line.afterCode.trim().uppercase() == "Y") db.current(table)[COLUMN_IS_WRONG] = 1
+    }
+
     /** Additions: the row of an individual or family of the database, which isn't changed */
     private fun isExistingRow(table: Table) = imp.currentIsExisting && (table == S.INDI || table == S.FAM)
 
@@ -654,6 +666,7 @@ internal class ImportEvent(imp: GedcomImporter, startLevel: Int) : BaseImport(im
 
             line.code == "ADOP" -> setField(S.EVEN, line)
             line.code == "_USE" -> setUseIn(S.EVEN, line)
+            line.code == "_WRONG" -> setWrong(S.EVEN, line)
             line.code == "NOTE" -> interpretNoteLink(line.afterCode, S.LINK_EVEN_NOTE, currentId)
             line.code == "SOUR" -> interpretCitation(line.afterCode, S.LINK_EVEN_CIT, currentId)
             line.code == "OBJE" -> interpretObject(line.afterCode, S.LINK_EVEN_OBJE, currentId)
@@ -881,7 +894,7 @@ internal class ImportObject(imp: GedcomImporter, startLevel: Int) : BaseImport(i
                 acceptNext1 = "MEDI"
             }
             "MEDI", "TITL", "RIN" -> setField(S.OBJE, line)
-            "_DATE" -> { // Legacy
+            "_DATE" -> { // not standard GEDCOM, but Legacy Family Tree writes it for the date of an image
                 if (!parseGedcomDate(line.afterCode).date.hasDate) imp.warning(line, "Date")
                 db.current(S.OBJE)["gcDate"] = line.afterCode
             }
@@ -960,6 +973,7 @@ internal class ImportName(imp: GedcomImporter, startLevel: Int) : BaseImport(imp
             "NOTE" -> interpretNoteLink(line.afterCode, S.LINK_NAME_NOTE, currentId)
             "NPFX", "NSFX", "NICK", "SPFX", "GIVN", "SURN", "TYPE" -> setField(S.NAME, line)
             "_USE" -> setUseIn(S.NAME, line)
+            "_WRONG" -> setWrong(S.NAME, line)
             else -> interpretRest(line, S.NAME)
         }
     }

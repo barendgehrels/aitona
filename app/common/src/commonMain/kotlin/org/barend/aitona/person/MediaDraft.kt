@@ -18,6 +18,8 @@ data class MediaDraft(
     /** The file's name, as chosen or as stored */
     val name: String,
     val title: String = "",
+    /** The date of the image, as GEDCOM writes it (_DATE, not standard GEDCOM); empty for none */
+    val date: String = "",
     /** The size of a new file */
     val byteCount: Long = 0,
     /** Also linked elsewhere: another title shows there too, deleting only unlinks it here */
@@ -25,8 +27,15 @@ data class MediaDraft(
     /** Delete was pressed once: the editor asks to confirm */
     val confirmingDelete: Boolean = false,
     private val originalTitle: String? = null,
+    private val originalDate: String? = null,
 ) {
     val isNew: Boolean get() = id == null
+
+    /** The date to save: normalized, null for none */
+    val dateOrNull: String? get() = storedDate(date)
+
+    /** Empty, or a date that GEDCOM understands (or a phrase in brackets) */
+    val isDateValid: Boolean get() = isValidDate(date)
 
     /** An image (by its name), else another document */
     val isImage: Boolean get() = canHaveDisplay(contentTypeOf(name))
@@ -37,17 +46,22 @@ data class MediaDraft(
         else -> null
     }
 
-    val isChanged: Boolean get() = isNew || title.trim() != originalTitle.orEmpty().trim()
+    val isChanged: Boolean
+        get() = isNew || title.trim() != originalTitle.orEmpty().trim() || dateOrNull != storedDate(originalDate.orEmpty())
 
     companion object {
         /** A chosen file, its title proposed from its name */
         fun new(individual: Int, name: String, byteCount: Long) =
             MediaDraft(individual, id = null, name = name, title = proposedMediaTitle(name), byteCount = byteCount)
 
+        /** A date as it is stored: normalized, null for none */
+        private fun storedDate(date: String): String? = normalizedDate(date.trim()).ifEmpty { null }
+
         fun of(individual: Int, media: PersonMedia): MediaDraft {
             val name = media.file?.substringAfterLast('/')?.substringAfterLast('\\').orEmpty()
             val title = media.title.orEmpty()
-            return MediaDraft(individual, media.id, name, title, shared = media.shared, originalTitle = title)
+            val date = media.date.orEmpty()
+            return MediaDraft(individual, media.id, name, title, date, shared = media.shared, originalTitle = title, originalDate = date)
         }
     }
 }

@@ -17,8 +17,8 @@ object PersonQuery {
     private fun citationsOf(link: Table, ownerColumn: String, owner: String) = """
         json((SELECT json_group_array(json_object(
               'id', ci.id, 'source', ci.sour_id, 'title', coalesce(ci.gcTITL, ci.gcABBR),
-              'page', ci.gcPAGE, 'quality', ci.gcQUAY, 'text', ci.gcTEXT)) FROM (
-          SELECT ct.id, ct.sour_id, sr.gcTITL, sr.gcABBR, ct.gcPAGE, ct.gcQUAY, ct.gcTEXT
+              'page', ci.gcPAGE, 'quality', ci.gcQUAY, 'text', ci.gcTEXT, 'eventType', ci.gcEVEN, 'role', ci.gcROLE)) FROM (
+          SELECT ct.id, ct.sour_id, sr.gcTITL, sr.gcABBR, ct.gcPAGE, ct.gcQUAY, ct.gcTEXT, ct.gcEVEN, ct.gcROLE
           FROM ${link.name} cl JOIN ${S.CIT.name} ct ON ct.id = cl.cit_id LEFT JOIN ${S.SOUR.name} sr ON sr.id = ct.sour_id
           WHERE cl.$ownerColumn = $owner ORDER BY cl.seq IS NULL, cl.seq, cl.id) ci))"""
 
@@ -84,6 +84,7 @@ object PersonQuery {
           'rin', i.gcRIN,
           'rfn', i.gcRFN,
           'afn', i.gcAFN,
+          'resn', i.gcRESN,
           'useIn', i.use_in,
           'refns', json((SELECT json_group_array(json_object('id', r.id, 'value', r.gcRefn, 'type', r.gcType)) FROM (
             SELECT r.* FROM ${S.LINK_INDI_REFN.name} l JOIN ${S.REFN.name} r ON r.id = l.refn_id
@@ -92,6 +93,7 @@ object PersonQuery {
               'id', n.id, 'code', n.code, 'gedcom', n.gcName,
               'name', n.searchname, 'given', n.gcGIVN, 'surname', n.gcSURN,
               'prefix', n.gcNPFX, 'suffix', n.gcNSFX, 'nickname', n.gcNICK, 'type', n.gcTYPE, 'useIn', n.use_in,
+              'wrong', json(CASE WHEN n.$COLUMN_IS_WRONG = 1 THEN 'true' ELSE 'false' END),
               'citations', (SELECT count(*) FROM ${S.LINK_NAME_CIT.name} c WHERE c.name_id = n.id),
               'notes', ${notesOf(S.LINK_NAME_NOTE, "name_id", "n.id")},
               'cited', ${citationsOf(S.LINK_NAME_CIT, "name_id", "n.id")}))
@@ -99,6 +101,8 @@ object PersonQuery {
           'events', json((SELECT json_group_array(json_object(
               'id', e.id, 'code', e.code, 'attribute', e.attribute, 'date', e.gcDate, 'sortDate', e.sort_date,
               'place', e.gcPLAC, 'age', e.gcAge, 'type', e.gcTYPE, 'cause', e.gcCAUS, 'family', e.family, 'useIn', e.use_in,
+              'husbandAge', e.HUSB_AGE, 'wifeAge', e.WIFE_AGE,
+              'wrong', json(CASE WHEN e.$COLUMN_IS_WRONG = 1 THEN 'true' ELSE 'false' END),
               'notes', ${notesOf(S.LINK_EVEN_NOTE, "even_id", "e.id")},
               'citations', (SELECT count(*) FROM ${S.LINK_EVEN_CIT.name} c WHERE c.even_id = e.id),
               'cited', ${citationsOf(S.LINK_EVEN_CIT, "even_id", "e.id")}))
@@ -111,15 +115,16 @@ object PersonQuery {
             FROM (SELECT * FROM all_notes ORDER BY family IS NOT NULL, family, seq IS NULL, seq, link) n)),
           'cited', ${citationsOf(S.LINK_INDI_CIT, "indi_id", "?1")},
           'media', json((SELECT json_group_array(json_object(
-              'id', o.id, 'title', o.gcTITL, 'file', o.gcFILE, 'form', o.gcFORM,
+              'id', o.id, 'title', o.gcTITL, 'file', o.gcFILE, 'form', o.gcFORM, 'date', o.gcDate,
               'sha256', o.sha256, 'contentType', o.content_type,
               'display', CASE WHEN o.display_key IS NULL THEN json('false') ELSE json('true') END,
               'width', o.width, 'height', o.height,
               'shared', CASE WHEN (${objectUses("o.id")}) > 1 THEN json('true') ELSE json('false') END,
               'portrait', CASE WHEN o.is_portrait = 1 THEN json('true') ELSE json('false') END,
               'crop', ${cropObject("o")},
+              'notes', ${notesOf(S.LINK_OBJE_NOTE, "obje_id", "o.id")},
               'people', $mediaPeople))
-            FROM (SELECT o.id, o.gcTITL, o.gcFILE, o.gcFORM,
+            FROM (SELECT o.id, o.gcTITL, o.gcFILE, o.gcFORM, o.gcDate,
                          m.sha256, m.content_type, m.display_key, m.width, m.height,
                          l.is_portrait, l.crop_x, l.crop_y, l.crop_w, l.crop_h
                   FROM ${S.LINK_INDI_OBJE.name} l

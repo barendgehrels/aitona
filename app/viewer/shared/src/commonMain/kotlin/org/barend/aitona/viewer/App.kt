@@ -14,7 +14,7 @@ fun App(viewModel: ViewerViewModel = viewModel { ViewerViewModel() }) {
     val container = viewModel.appContainer
     MaterialTheme {
         MessagesScaffold(container.messages) { padding ->
-            MainScreen("Aitona Viewer", container.session, container.accounts, container.tree, container.documents, container.messages, container.refresh, Modifier.padding(padding),
+            MainScreen("Aitona Viewer", container.session, container.accounts, container.tree, container.documents, container.info, container.messages, container.refresh, Modifier.padding(padding),
                 storage = container.localStorage,
             ) { session, modifier ->
                 TreeScreen(container.tree, container.messages, modifier, key = "tree:${session.email}", refresh = container.refresh, storage = container.localStorage)

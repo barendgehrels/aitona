@@ -37,4 +37,52 @@ class EventDraftTest {
         assertNotNull(EventDraft.new(1).copy(code = "EVEN").problem)
         assertNull(EventDraft.new(1).copy(code = "EVEN", type = "Graduation").problem)
     }
+
+    @Test
+    fun onlyAFamilyEventHasTheAgesOfThePartners() {
+        val marriage = EventDraft.new(1).forFamily(3).copy(code = "MARR", husbandAge = "25y", wifeAge = "20y")
+        assertEquals("25y", marriage.edit.husbandAge)
+        assertNull(marriage.problem)
+        assertNotNull(marriage.copy(wifeAge = "young").problem)
+        val ofTheIndividual = marriage.forFamily(null)
+        assertEquals("", ofTheIndividual.edit.husbandAge)
+        assertNull(ofTheIndividual.problem)
+    }
+
+    @Test
+    fun theKindFromThePicker() {
+        val new = EventDraft.new(1)
+        val families = listOf(3, 4)
+        assertTrue(new.canBeOfIndividual && new.canBeOfFamily(families))
+        assertFalse(new.canBeOfFamily(emptyList()))
+        // A family kind takes a new event to the first family; an individual kind back
+        val marriage = new.withKind("MARR", ofFamily = true, families)
+        assertEquals(3, marriage.family)
+        assertEquals(4, marriage.copy(family = 4).withKind("DIV", ofFamily = true, families).family)
+        assertEquals(null, marriage.withKind("RESI", ofFamily = false, families).family)
+        // A type of one's own comes with it
+        assertEquals(EventEdit(code = "EVEN", type = "Graduation"), new.withKind("EVEN", ofFamily = false, families, "Graduation").edit)
+        // A stored event stays where it is
+        val stored = EventDraft.of(1, occupation)
+        assertFalse(stored.canBeOfFamily(families))
+        assertEquals(null, stored.withKind("RESI", ofFamily = true, families).family)
+    }
+
+    @Test
+    fun thePickerShowsTheCommonKindsAndTheChosenOne() {
+        assertEquals(listOf("BIRT", "BAPM", "EDUC", "GRAD", "OCCU", "RESI", "DEAT", "BURI", "CREM"), pickerCodes(INDIVIDUAL_EVENT_CODES, true, "BIRT"))
+        assertTrue("TITL" in pickerCodes(INDIVIDUAL_EVENT_CODES, true, "TITL"))
+        assertEquals(INDIVIDUAL_EVENT_CODES, pickerCodes(INDIVIDUAL_EVENT_CODES, false, "BIRT"))
+    }
+
+    @Test
+    fun wrongGoesOnlyWhenChanged() {
+        val draft = EventDraft.of(1, occupation.copy(wrong = true))
+        assertTrue(draft.wrong)
+        assertEquals(null, draft.edit.wrong)
+        assertFalse(draft.isChanged)
+        assertEquals(false, draft.copy(wrong = false).edit.wrong)
+        assertTrue(draft.copy(wrong = false).isChanged)
+        assertEquals(true, EventDraft.new(1).copy(wrong = true).edit.wrong)
+    }
 }

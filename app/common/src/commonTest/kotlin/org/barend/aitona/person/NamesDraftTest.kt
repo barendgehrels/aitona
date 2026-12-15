@@ -26,6 +26,30 @@ class NamesDraftTest {
     }
 
     @Test
+    fun aNameMarkedWrong() {
+        val draft = NamesDraft.of(person).markWrong(1, true)
+        assertTrue(draft.isChanged)
+        assertEquals(listOf(null, true), draft.edits.map { it.wrong })
+        val stored = NamesDraft.of(person.copy(names = person.names.map { it.copy(wrong = it.id == 11) }))
+        assertFalse(stored.isChanged)
+        assertEquals(listOf(null, false), stored.markWrong(1, false).edits.map { it.wrong })
+    }
+
+    @Test
+    fun theRecordGoesOnlyWhenChanged() {
+        var draft = NamesDraft.of(person.copy(sex = "M", xrefId = "@I7@", rin = "12"))
+        assertEquals(IndividualRecordEdit("M", "@I7@", "12"), draft.record)
+        draft = draft.changeRecord { it.copy(xrefId = " I7 ") }   // the same id, written differently
+        assertFalse(draft.isChanged)
+        assertNull(draft.request().record)
+        draft = draft.changeRecord { it.copy(sex = "F", resn = "privacy") }
+        assertTrue(draft.isChanged)
+        assertEquals(IndividualRecordEdit("F", " I7 ", "12", resn = "privacy"), draft.request().record)
+        draft = draft.changeRecord { it.copy(xrefId = "I 7") }
+        assertNotNull(draft.problem)
+    }
+
+    @Test
     fun changeAddMoveAndRemove() {
         var draft = NamesDraft.of(person)
         draft = draft.change(draft.names[0].key, given = "John Henry")

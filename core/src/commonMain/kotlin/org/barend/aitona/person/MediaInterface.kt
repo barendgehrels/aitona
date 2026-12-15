@@ -17,8 +17,11 @@ const val MEDIA_DISPLAY = "display"
 /** The longest side of the display copy of an image */
 const val MEDIA_DISPLAY_SIZE = 1024
 
-/** Cloudflare refuses larger request bodies (100 MB on the Free and Pro plans) */
-const val MAX_MEDIA_BYTES = 95L * 1024 * 1024
+/**
+ * The largest media file (a big photo). Larger is refused: an upload costs R2 storage and
+ * bandwidth, and a limit keeps one upload from being costly. (Cloudflare refuses bodies over 100 MB.)
+ */
+const val MAX_MEDIA_BYTES = 4L * 1024 * 1024
 
 @Serializable
 data class MediaFile(val file: String, val sha256: String)
@@ -124,7 +127,7 @@ data class MediaLinkResponse(val url: String)
 // The media of an individual in the Studio (a user with EDIT), one at a time:
 //   POST /person/media?individual=12&name=opa.jpg&title=...  a new file (needs UPLOAD_MEDIA too):
 //        the bytes as the body, its type as Content-Type
-//   POST /person/media/change   with ChangeMediaRequest: another title
+//   POST /person/media/change   with ChangeMediaRequest: another title or date
 //   POST /person/media/delete   with DeleteMediaRequest: no longer linked to the individual
 //   POST /person/media/arrow    with MediaArrowRequest: the arrow to someone on an image
 //   POST /person/media/person   with MediaPersonRequest: someone else on the image (shares it), or no longer
@@ -141,11 +144,16 @@ const val PATH_PERSON_MEDIA_PORTRAIT = "person/media/portrait"
 const val MEDIA_INDIVIDUAL_PARAMETER = "individual"
 const val MEDIA_NAME_PARAMETER = "name"
 const val MEDIA_TITLE_PARAMETER = "title"
+const val MEDIA_DATE_PARAMETER = "date"
 
 const val MAX_MEDIA_TITLE_LENGTH = 500
 
+/**
+ * The new title and date of the image. The date is GEDCOM's (as the date field writes it), null for
+ * none. Stored as _DATE, a non-standard tag that Legacy Family Tree uses for this.
+ */
 @Serializable
-data class ChangeMediaRequest(val individual: Int, val media: Int, val title: String)
+data class ChangeMediaRequest(val individual: Int, val media: Int, val title: String, val date: String? = null)
 
 @Serializable
 data class DeleteMediaRequest(val individual: Int, val media: Int)

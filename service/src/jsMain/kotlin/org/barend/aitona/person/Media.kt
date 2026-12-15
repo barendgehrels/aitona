@@ -35,14 +35,16 @@ suspend fun handleAddMedia(call: Call): Response {
     val individual = parameters.get(MEDIA_INDIVIDUAL_PARAMETER)?.toIntOrNull() ?: badRequest("Missing individual")
     val name = parameters.get(MEDIA_NAME_PARAMETER)?.takeIf { it.isNotBlank() } ?: badRequest("Missing name")
     val title = checkedTitle(parameters.get(MEDIA_TITLE_PARAMETER).orEmpty())
+    val date = checkedDate(parameters.get(MEDIA_DATE_PARAMETER).orEmpty())
     val db = requireDb(call.env)
     partnerFamilies(db, individual) // a 404 for an unknown individual, before anything is stored
 
     val upload = readMediaBody(call, name)
     val stored = db.prepare("SELECT file FROM ${S.MEDIA.name} WHERE sha256 = ? ORDER BY id LIMIT 1")
         .bind(upload.sha256).first<FileRow>().await()?.file
-    val file = stored ?: uploadedMediaPath(upload.sha256, name).also { storeMedia(call, it, upload) }
-    addMedia(db, individual, file, mediaForm(name), title, changeDate(nowIso()), user.id)
+    // Also for bytes stored before: storeMedia puts back what is missing in R2, and does nothing else
+    val file = (stored ?: uploadedMediaPath(upload.sha256, name)).also { storeMedia(call, it, upload) }
+    addMedia(db, individual, file, mediaForm(name), title, date, changeDate(nowIso()), user.id)
     return personResponse(db, individual)
 }
 
@@ -113,35 +115,48 @@ private suspend fun requireMediaOf(db: D1Database, individual: Int, media: Int) 
 }
 
 /** Links the stored [file] to [individual], as a new multimedia object */
-internal suspend fun addMedia(db: D1Database, individual: Int, file: String, form: String?, title: String?, changed: String, userId: Int? = null) {
+internal suspend fun addMedia(
+    db: D1Database,
+    individual: Int,
+    file: String,
+    form: String?,
+    title: String?,
+    date: String?,
+    changed: String,
+    userId: Int? = null,
+) {
     val owner = Owner(individual, null)
     val history = History(userId, changed)
     run(
         db,
         listOf(
             SqlStatement(
-                "INSERT INTO ${S.OBJE.name} (gcFILE, gcFORM, gcTITL, gcCHAN) VALUES (?, ?, ?, ?)",
-                listOf(file, form, title, changed),
+                "INSERT INTO ${S.OBJE.name} (gcFILE, gcFORM, gcTITL, gcDate, gcCHAN) VALUES (?, ?, ?, ?, ?)",
+                listOf(file, form, title, date, changed),
             ),
             SqlStatement(
                 "INSERT INTO ${S.LINK_INDI_OBJE.name} (indi_id, obje_id) VALUES (?, (SELECT max(id) FROM ${S.OBJE.name}))",
                 listOf(individual),
             ),
             ownerChange(owner, changed),
-            history.inserted(S.OBJE, changedFields("file" to true, "title" to (title != null), linkTo(individual) to true)),
+            history.inserted(S.OBJE, changedFields("file" to true, "title" to (title != null), "date" to (date != null), linkTo(individual) to true)),
         ),
     )
 }
 
 internal suspend fun changeMedia(db: D1Database, request: ChangeMediaRequest, changed: String, userId: Int? = null) {
     val title = checkedTitle(request.title)
+    val date = checkedDate(request.date.orEmpty())
     requireMediaOf(db, request.individual, request.media)
     run(
         db,
         listOf(
-            SqlStatement("UPDATE ${S.OBJE.name} SET gcTITL = ?, gcCHAN = ? WHERE id = ?", listOf(title, changed, request.media)),
+            SqlStatement(
+                "UPDATE ${S.OBJE.name} SET gcTITL = ?, gcDate = ?, gcCHAN = ? WHERE id = ?",
+                listOf(title, date, changed, request.media),
+            ),
             ownerChange(Owner(request.individual, null), changed),
-            History(userId, changed).updated(S.OBJE, request.media, "title"),
+            History(userId, changed).updated(S.OBJE, request.media, "title, date"),
         ),
     )
 }

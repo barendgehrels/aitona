@@ -1,5 +1,7 @@
 package org.barend.aitona.tree
 
+import org.barend.aitona.person.PersonEvent
+import org.barend.aitona.person.PersonResponse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -113,5 +115,22 @@ class GenealogyTest {
         val father = sister.withRelative(TreeIndividual(5, "John Williams", "Williams", "M"), TreeFamily(3, husband = 5, children = listOf(TreeChild(1))))
         assertEquals(listOf(5), father.parents(1))
         assertEquals(listOf(5), father.roots)
+    }
+
+    @Test
+    fun aChangedMarriageIsInTheFamilyAtOnce() {
+        val genealogy = Genealogy(TreeResponse(listOf(TreeIndividual(1, "John Johnson", "Johnson", "M"), TreeIndividual(2, "Mary Brown", "Brown", "F")), listOf(TreeFamily(1, husband = 1, wife = 2))))
+        val person = PersonResponse(
+            1,
+            events = listOf(
+                PersonEvent(5, code = "MARR", date = "5 MAY 1920", sortDate = "19200505e", family = 1),
+                PersonEvent(6, code = "DIV", date = "2 FEB 1925", family = 1),
+                PersonEvent(7, code = "MARR", date = "9 9 1999", family = 1, wrong = true),
+                PersonEvent(8, code = "BIRT", date = "1 JAN 1900"),
+            ),
+        )
+        val family = genealogy.withFamilyEventsOf(person).family(1)!!
+        assertEquals(listOf("5 MAY 1920"), family.marriages.map { it.date })
+        assertEquals(listOf("2 FEB 1925"), family.divorces.map { it.date })
     }
 }

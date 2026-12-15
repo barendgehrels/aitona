@@ -30,6 +30,8 @@ data class TreeIndividual(
     val useIn: String? = null,
     /** Their names checked for a chart (or more), instead of the main name */
     val names: List<TreeName> = emptyList(),
+    /** Their other names (without slashes), for the search; the first one is [name] */
+    val aliases: List<String> = emptyList(),
 )
 
 /** A name checked for [useIn], such as "fan": the name without slashes, and its surname */
@@ -55,8 +57,10 @@ data class TreeFamily(
     val wife: Int? = null,
     /** In the order of the GEDCOM file */
     val children: List<TreeChild> = emptyList(),
-    /** The first marriage (MARR) of the family; null without one */
-    val married: TreeEvent? = null,
+    /** The marriages (MARR) of the family, in the order of the GEDCOM file; empty without one */
+    val marriages: List<TreeEvent> = emptyList(),
+    /** The divorces (DIV) of the family, in the order of the GEDCOM file */
+    val divorces: List<TreeEvent> = emptyList(),
 )
 
 @Serializable

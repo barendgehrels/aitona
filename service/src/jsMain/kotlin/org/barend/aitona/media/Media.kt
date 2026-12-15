@@ -120,9 +120,13 @@ internal suspend fun storeMedia(call: Call, file: String, upload: MediaUpload): 
     // made), so neither R2 nor Cloudflare Images is used again
     val known = db.prepare("SELECT display_key, width, height FROM $MEDIA WHERE sha256 = ? AND r2_key = ? ORDER BY id LIMIT 1")
         .bind(sha256, originalKey).first<MediaRow>().await()
-    if (known == null) bucket.put(originalKey, buffer, json("httpMetadata" to json("contentType" to contentType))).await()
+    // The database is not trusted: after a bucket was emptied or replaced, rows can name objects that
+    // are gone, and uploading the same bytes again must put them back
+    if (bucket.head(originalKey).await() == null) {
+        bucket.put(originalKey, buffer, json("httpMetadata" to json("contentType" to contentType))).await()
+    }
 
-    var displayKey: String? = known?.display_key
+    var displayKey: String? = known?.display_key?.takeIf { bucket.head(it).await() != null }
     var width: Int? = known?.width
     var height: Int? = known?.height
     if (displayKey == null && canHaveDisplay(contentType)) {
@@ -170,9 +174,9 @@ suspend fun handleGetMedia(call: Call, sha256: String, variant: String): Respons
     requireMediaReader(call, sha256, variant)
     val row = requireDb(call.env)
         .prepare("SELECT file, r2_key, display_key, content_type FROM $MEDIA WHERE sha256 = ? ORDER BY id LIMIT 1")
-        .bind(sha256).first<MediaRow>().await() ?: notFound()
-    val key = (if (variant == MEDIA_DISPLAY) row.display_key else row.r2_key) ?: notFound()
-    val stored = requireMedia(call.env).get(key).await() ?: notFound()
+        .bind(sha256).first<MediaRow>().await() ?: notFound("No such file")
+    val key = (if (variant == MEDIA_DISPLAY) row.display_key else row.r2_key) ?: notFound("No $variant copy of this file")
+    val stored = requireMedia(call.env).get(key).await() ?: notFound("The $variant copy is not in storage ($key)")
     val contentType = if (variant == MEDIA_DISPLAY) "image/webp" else row.content_type ?: CONTENT_TYPE_UNKNOWN
     val original = row.file.substringAfterLast('/').substringAfterLast('\\')
     val name = if (variant == MEDIA_DISPLAY) original.substringBeforeLast('.') + ".webp" else original
@@ -224,4 +228,4 @@ private const val HEX = "0123456789abcdef"
 
 private fun tooLarge(): Nothing = throw ServiceException(ERROR_CODE_GENERAL, "File larger than $MAX_MEDIA_BYTES bytes", 413)
 
-private fun notFound(): Nothing = throw ServiceException(ERROR_CODE_GENERAL, "Not found", 404)
+private fun notFound(message: String = "Not found"): Nothing = throw ServiceException(ERROR_CODE_GENERAL, message, 404)

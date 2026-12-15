@@ -26,7 +26,7 @@ private external interface CountRow {
     val n: Int
 }
 
-private external interface MemberRow {
+internal external interface MemberRow {
     val fam_id: Int
     val indi_id: Int
     val roletype: Int
@@ -36,7 +36,7 @@ private suspend fun count(db: D1Database, sql: String, vararg args: Any?): Int =
     db.prepare(sql).bind(*args).first<CountRow>().await()?.n ?: 0
 
 /** A family of the individual, as it is without them */
-private class FamilyAfter(val id: Int, val members: List<MemberRow>, val hasOwnData: Boolean) {
+internal class FamilyAfter(val id: Int, val members: List<MemberRow>, val hasOwnData: Boolean) {
     /** At most one member left and nothing of its own, or nobody left at all */
     val goes: Boolean get() = members.isEmpty() || (members.size <= 1 && !hasOwnData)
 
@@ -51,14 +51,17 @@ private class FamilyAfter(val id: Int, val members: List<MemberRow>, val hasOwnD
 
 private suspend fun familiesAfter(db: D1Database, individual: Int): List<FamilyAfter> {
     val families = ids(db, "SELECT DISTINCT fam_id AS id FROM ${S.LINK_INDI_FAM.name} WHERE indi_id = ? ORDER BY fam_id", individual)
-    return families.map { family ->
-        val members = db.prepare(
-            "SELECT fam_id, indi_id, roletype FROM ${S.LINK_INDI_FAM.name} WHERE fam_id = ? AND indi_id <> ? ORDER BY seq, id",
-        ).bind(family, individual).all<MemberRow>().await().results.toList()
-        val ownData = listOf(S.LINK_FAM_EVEN, S.LINK_FAM_NOTE, S.LINK_FAM_CIT, S.LINK_FAM_OBJE, S.LINK_FAM_REFN)
-            .any { count(db, "SELECT count(*) AS n FROM ${it.name} WHERE fam_id = ?", family) > 0 }
-        FamilyAfter(family, members, ownData)
-    }
+    return families.map { familyAfter(db, it, individual) }
+}
+
+/** [family] as it is without [individual] */
+internal suspend fun familyAfter(db: D1Database, family: Int, individual: Int): FamilyAfter {
+    val members = db.prepare(
+        "SELECT fam_id, indi_id, roletype FROM ${S.LINK_INDI_FAM.name} WHERE fam_id = ? AND indi_id <> ? ORDER BY seq, id",
+    ).bind(family, individual).all<MemberRow>().await().results.toList()
+    val ownData = listOf(S.LINK_FAM_EVEN, S.LINK_FAM_NOTE, S.LINK_FAM_CIT, S.LINK_FAM_OBJE, S.LINK_FAM_REFN)
+        .any { count(db, "SELECT count(*) AS n FROM ${it.name} WHERE fam_id = ?", family) > 0 }
+    return FamilyAfter(family, members, ownData)
 }
 
 private fun historyOfDelete(history: History, individual: Int, removed: List<Int>, kept: List<Int>): List<SqlStatement> =

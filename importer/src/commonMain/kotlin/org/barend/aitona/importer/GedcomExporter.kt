@@ -141,6 +141,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         name.text("gcNSFX")?.let { out.field(2, "NSFX", it) }
         name.text("gcTYPE")?.let { out.field(2, "TYPE", it) }
         out.field(2, "_USE", name.text(COLUMN_USE_IN))
+        if (name.id(COLUMN_IS_WRONG) == 1) out.field(2, "_WRONG", "Y")
         for (link in linked(S.LINK_NAME_CIT, name.id())) citationAt(2, link)
         for (link in linked(S.LINK_NAME_NOTE, name.id())) noteAt(2, link)
     }
@@ -243,6 +244,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         out.field(sub, "DATE", event.text("gcDate"))
         out.field(sub, "AGE", event.text("gcAge"))
         out.field(sub, "_USE", event.text(COLUMN_USE_IN))
+        if (event.id(COLUMN_IS_WRONG) == 1) out.field(sub, "_WRONG", "Y")
         val noteLinks = linked(S.LINK_EVEN_NOTE, id)
         val citationLinks = linked(S.LINK_EVEN_CIT, id)
         val placeNotes = noteLinks.filter { it.text("code") == "PLAC" }
@@ -379,7 +381,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         }
         out.field(level, "MEDI", obje.text("gcMEDI"))
         out.field(level, "TITL", obje.text("gcTITL"))
-        out.field(level, "_DATE", obje.text("gcDate"))
+        out.field(level, "_DATE", obje.text("gcDate")) // not standard GEDCOM: Legacy Family Tree uses it too
         out.field(level, "RIN", obje.text("gcRIN"))
         val id = obje.id()
         for (link in linked(S.LINK_OBJE_NOTE, id)) noteAt(level, link)

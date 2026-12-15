@@ -382,4 +382,28 @@ class GedcomExporterTest {
         assertTrue("1 _USE -family" in lines)
         assertEquals(emptyList(), RoundTrip.differences(db, GedcomImporter().import(exported).database))
     }
+
+    @Test
+    fun wrongNamesAndEvents() {
+        val gedcom = """
+            0 @I1@ INDI
+            1 NAME John /Johnson/
+            1 NAME John /Johnston/
+            2 _WRONG Y
+            1 BIRT
+            2 DATE 1850
+            2 _WRONG Y
+            1 BIRT
+            2 DATE 1851
+            0 TRLR
+        """.trimIndent()
+        val first = GedcomImporter().import(gedcom)
+        assertEquals(emptyList(), first.messages)
+        val db = first.database
+        assertEquals(listOf(null, 1), db.rows(Schema.NAME).map { it[COLUMN_IS_WRONG] })
+        assertEquals(listOf(1, null), db.rows(Schema.EVEN).map { it[COLUMN_IS_WRONG] })
+        val exported = RoundTrip.export(db)
+        assertEquals(2, exported.lines().count { it == "2 _WRONG Y" })
+        assertEquals(emptyList(), RoundTrip.differences(db, GedcomImporter().import(exported).database))
+    }
 }

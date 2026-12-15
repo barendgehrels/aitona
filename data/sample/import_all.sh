@@ -27,9 +27,9 @@ if [ -z "${email}" ]; then
   exit 1
 fi
 
-# The documents, and the texts of the emails and password pages (README.md, "Texts"): in R2, by
-# default the local one of wrangler dev (from service/, as wrangler wants). No login needed: this
-# is wrangler's own.
+# The documents, the texts of the emails and password pages (README.md, "Texts") and the information
+# of the family (README.md, "Family information"): in R2, by default the local one of wrangler dev
+# (from service/, as wrangler wants). No login needed: this is wrangler's own.
 # r2_flags unquoted on purpose: it holds several words.
 (cd service && npx wrangler r2 object put "${bucket}/documents/articles/bach-sample.pdf" --file ../data/sample/bach-sample.pdf ${r2_flags} \
   && for index_file in ../data/sample/index*.json; do
@@ -37,6 +37,9 @@ fi
      done \
   && for language_file in texts/*.json; do
        npx wrangler r2 object put "${bucket}/${language_file}" --file "${language_file}" ${r2_flags} || exit 1
+     done \
+  && for info_file in ../data/sample/tree-info*.md; do
+       npx wrangler r2 object put "${bucket}/texts/$(basename "${info_file}")" --file "${info_file}" ${r2_flags} || exit 1
      done) || exit 1
 
 # No administrator yet: the invite, and stop

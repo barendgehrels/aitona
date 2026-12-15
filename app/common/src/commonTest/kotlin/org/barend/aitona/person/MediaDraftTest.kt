@@ -31,4 +31,17 @@ class MediaDraftTest {
         assertFalse(draft.copy(title = "Wedding ").isChanged)
         assertTrue(draft.copy(title = "").isChanged)
     }
+
+    @Test
+    fun dateOfTheImage() {
+        val stored = MediaDraft.of(1, PersonMedia(50, title = "Wedding", file = "wedding.jpg", date = "15 MAY 1995"))
+        assertEquals("15 MAY 1995", stored.date)
+        assertFalse(stored.isChanged)
+        assertTrue(stored.copy(date = "").isChanged)
+        assertEquals(null, stored.copy(date = "").dateOrNull)
+        assertTrue(stored.copy(date = "soon").let { it.isChanged && !it.isDateValid })
+        // Typed as 15-05-1995, it is the same date as stored
+        assertFalse(stored.copy(date = "15-05-1995").isChanged)
+        assertEquals("15 MAY 1995", stored.copy(date = "15-05-1995").dateOrNull)
+    }
 }

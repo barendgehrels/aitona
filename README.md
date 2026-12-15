@@ -144,7 +144,9 @@ removed (with its sources). An underscore joins the words of one name (`Mary_Ann
 the apps show a space. `type` is GEDCOM's `NAME.TYPE` (`birth`, `aka`, `maiden`, …, or one's own).
 Optional `refns` are the user references (GEDCOM `REFN` with its `TYPE`) the same way: all of
 them, `{"id":31,"value":"B205","type":"ken1970"}`; without `refns` they stay as they are.
-The answer is the individual as `/person` gives it:
+An optional `record` holds the individual's own fields: `sex`, the GEDCOM id `xrefId` (unique over
+all records; empty lets the export make one), `rin`, `rfn`, `afn` and the restriction `resn`
+(`confidential`, `locked` or `privacy`). The answer is the individual as `/person` gives it:
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
   -d '{"individual":12,"names":[{"id":40,"given":"John","surname":"Johnson"},{"given":"Jonathan","surname":"Johnson","suffix":"Sr"}]}' \
@@ -152,14 +154,17 @@ curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: applica
 ```
 One event, for a user with EDIT: a new one (without `id`; with `family` for a family event such as
 MARR), or a change of one; `/person/event/delete` with `{"individual":12,"event":34}` deletes one
-(with its sources). The date is checked; `15-05-1995` becomes `15 MAY 1995`:
+(with its sources). The date and the ages are checked; `15-05-1995` becomes `15 MAY 1995`. A family
+event has `husbandAge` and `wifeAge` (GEDCOM `HUSB`/`WIFE` `AGE`); without a date it is sorted from
+the birth of that partner. `"wrong":true` marks it as wrong (see below). `/event-types` gives the
+`EVEN` and `FACT` types used in the tree, for the event picker:
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
   -d '{"individual":12,"event":{"code":"OCCU","attribute":"Organist","date":"ABT 1850","place":"Arnstadt"}}' \
   http://localhost:8787/person/event
 ```
-One note, for a user with EDIT: a new one (without `id`; with `family`, `name` or `event` for a
-note of a family, a name or an event), or a change of one; `/person/note/delete` with
+One note, for a user with EDIT: a new one (without `id`; with `family`, `name`, `event` or `media` for a
+note of a family, a name, an event or an image or file), or a change of one; `/person/note/delete` with
 `{"individual":12,"note":56}` deletes one (with its sources), and `/person/note/move` with `"up"`
 changes its place among the notes of its owner. A note that is used elsewhere too (a GEDCOM NOTE record) changes there as well, and is
 only unlinked when deleted:
@@ -168,9 +173,21 @@ curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: applica
   -d '{"individual":12,"note":{"text":"Organist in Arnstadt\nfrom 1703"}}' \
   http://localhost:8787/person/note
 ```
-Citations work the same way, with `/person/citation` (a source of `POST /sources`, a page and a
-quality; for the individual, or one of their names, events or notes), `/person/citation/delete`
-and `/person/citation/move`.
+Citations work the same way, with `/person/citation` (a source of `POST /sources`, a page, a
+quality, and the type of event cited and the role in it; for the individual, or one of their
+names, events or notes), `/person/citation/delete` and `/person/citation/move`.
+The sources themselves, for a user with EDIT: `/source` with `{"id":5}` gives one with all its
+fields, `/source/save` stores a new one (without `id`) or a change, and `/source/delete` deletes
+one that nobody cites. A source has its recorded events (`events`, such as `BIRT, DEAT`, with a
+date and a place) and the repositories it is in (with a call number and a media type); those rows
+go as the names do: with an `id` kept, without one added, left out removed. Repositories likewise:
+`/repositories`, `/repository/save` (a name, and an address, city and country) and
+`/repository/delete`, which refuses one that a source names:
+```
+curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"title":"Census 1851","events":[{"events":"CENS","date":"1851","place":"Dover"}],"repositories":[{"repository":2,"callNumber":"HO 107"}]}' \
+  http://localhost:8787/source/save
+```
 A new individual as a relative (`FATHER`, `MOTHER`, `PARTNER`, `CHILD`, `SIBLING`), for a user with
 EDIT. A parent or sibling goes in the family in which the individual is a natural child (a new one
 when there is none; a second father or mother is refused), a partner in the given `family` (one
@@ -181,6 +198,20 @@ as `/person` gives it, and the new individual and the family as `/tree` has them
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
   -d '{"individual":12,"kind":"FATHER","given":"Nick","surname":"Johnson","birthDate":"ABT 1800","birthPlace":"Dover"}' \
   http://localhost:8787/person/relative
+```
+Someone in the tree already is linked the same way with `/person/relative/link` and `other`, the
+individual to link. For a father or mother, `family` may be one of the other's families: the
+individual becomes a child there. Impossible links are refused: someone as their own ancestor, a
+second father or mother, a child who has parents already (unlink first), a link that exists.
+`/person/relative/unlink` with `{"individual":12,"family":3}` takes the individual out of a
+family, without deleting anyone; the family goes as with a delete (below). And
+`/person/children/sort` with the same fields sorts the children of one of the individual's own
+families by birth (or christening, or baptism); those without a date keep their order, last. The
+answer of the three has the individual as `/person` gives it, and the changed and removed
+families as `/tree` has them:
+```
+curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"individual":12,"kind":"MOTHER","other":15}' http://localhost:8787/person/relative/link
 ```
 An individual deleted, for a user with EDIT, with all that is theirs: names, events, notes,
 media, sources, associations and family links. Notes and media that are also used for others
@@ -250,7 +281,9 @@ cli/build/install/gedcom-import/bin/gedcom-import --upload-media http://localhos
 ```
 In the Studio, a user with EDIT and UPLOAD_MEDIA adds a file to an individual; the bytes are the
 body, the name and title are parameters. It is stored as `aitona/<start of its sha256>/<name>`,
-or, when the same file was uploaded before, the new link refers to that one. The answer is the
+or, when the same file was uploaded before, the new link refers to that one. An optional `date`
+parameter dates the image (as for events, e.g. `date=15%20MAY%201920`). In GEDCOM it is `_DATE`
+under the `OBJE`: a non-standard tag, which Legacy Family Tree uses for this too. The answer is the
 individual as `/person` gives it:
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -H "Content-Type: image/jpeg" \
@@ -292,12 +325,30 @@ In GEDCOM it is the custom tag `_USE` under the record, so an export and import 
   individual.
 - An individual with `-family` is left out of the family chart (unless they are at its top); the
   children of a left-out partner hang from the other parent.
-- In the Studio's name editor: per name "The name in the charts", per individual "In the charts".
+- An individual with `-tree` is not at the top level of the tree, but in the closed group "Left
+  out" at its end: for someone not linked, or not sure of. They stay below their partner or
+  parents, and search still finds them.
+- In the Studio's name editor: per name "The name in the charts", per individual "Shown in" (the
+  tree and the charts).
 - For events and notes it is stored, imported, exported and accepted by `/person/events` and
   `/person/notes` (`"useIn":"-family"`), to mark for example the doubtful one of two dates; the
   charts don't use it yet.
 
 The column comes with migration `0004_use_in.sql`.
+
+### Wrong data
+
+A name or an event can be known to be wrong: it is kept, to show that it was looked at, but the
+tree, the charts and the sorting by age don't use it, and the Viewer doesn't show it; the Studio
+shows it struck through. It is the column `is_wrong` of `gc_NAME` and `gc_EVEN` (migration
+`0008_wrong_data.sql`), `"wrong":true` in `/person/names` and `/person/event` (left as it is
+without it), and in GEDCOM the custom tag `_WRONG Y` under the name or the event, so an export
+and import keep it:
+```
+1 BIRT
+2 DATE 1850
+2 _WRONG Y
+```
 
 ## Edit history
 
@@ -320,7 +371,7 @@ The table comes with migration `0005_edit_history.sql`.
 
 Newsletters, pictures of farms and graves, notes of meetings: files in the same R2 bucket, under
 `documents/`, in folders, with an index that you keep by hand, `documents/index.json`. The
-Documents page shows the folders in the order of the index and the documents newest first;
+Documents page shows the folders and the documents in the order of the index;
 tapping one opens it in the browser or viewer, by a link that is valid for 5 minutes (as an
 original of the media). Only files in the index can be opened.
 ```json
@@ -356,6 +407,22 @@ npx wrangler r2 object put aitona-media/documents/index-nl.json --file index-nl.
 ```
 Without an index the page says there are no documents yet; an index that is not valid JSON
 gives an error (and the reason in the worker's log).
+
+## Family information
+
+The Info page shows information about the family: a text in Markdown, in R2, one file per
+language, as the texts of the emails: `texts/tree-info.md` (English) and `texts/tree-info-nl.md`
+(Dutch), and so on. The app shows the file of its language, else the English one. Only these parts
+are used: a line starting with `# ` is a title, `## ` a subtitle, and the other lines are
+paragraphs (a blank line starts a new one). Lists, bold, italic, links and HTML are shown as
+written, so leave them out. A file of more than 100,000 characters is refused (the log says so).
+See [data/sample/tree-info.md](data/sample/tree-info.md). Upload with wrangler, from `service/`
+(`--local` or `--remote --env <tree>`); a worker reads it again within 5 minutes:
+```
+npx wrangler r2 object put aitona-media/texts/tree-info.md --file tree-info.md --local
+npx wrangler r2 object put <bucket>/texts/tree-info-nl.md --file tree-info-nl.md --remote --env <tree>
+```
+The family's own text is not in git: it stays in R2 (and in the gitignored `data/family/`).
 
 ## Migrations
 

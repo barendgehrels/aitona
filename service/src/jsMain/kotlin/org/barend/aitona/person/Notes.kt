@@ -55,7 +55,7 @@ private fun conflict(): Nothing =
  * individual or family whose change date changes.
  */
 /** The owner columns of the note links, as a history row names them */
-private val OWNER_NAMES = mapOf("indi_id" to "individual", "fam_id" to "family", "name_id" to "name", "even_id" to "event")
+private val OWNER_NAMES = mapOf("indi_id" to "individual", "fam_id" to "family", "name_id" to "name", "even_id" to "event", "obje_id" to "media")
 
 internal data class NoteOwner(val link: Table, val ownerColumn: String, val ownerId: Int, val record: Owner)
 
@@ -63,13 +63,17 @@ internal data class NoteOwner(val link: Table, val ownerColumn: String, val owne
  * The owner that a request names: one of [individual]'s names, one of their (or [families]')
  * events, one of [families], or else the individual; a 409 when it isn't theirs (anymore).
  */
-private suspend fun requestedOwner(db: D1Database, individual: Int, families: List<Int>, family: Int?, name: Int?, event: Int?): NoteOwner =
+private suspend fun requestedOwner(db: D1Database, individual: Int, families: List<Int>, family: Int?, name: Int?, event: Int?, media: Int? = null): NoteOwner =
     when {
         name != null -> {
             if (ids(db, "SELECT id FROM ${S.NAME.name} WHERE id = ? AND indi_id = ?", name, individual).isEmpty()) conflict()
             NoteOwner(S.LINK_NAME_NOTE, "name_id", name, Owner(individual, null))
         }
         event != null -> NoteOwner(S.LINK_EVEN_NOTE, "even_id", event, eventOwnerOf(db, event, individual, families))
+        media != null -> {
+            if (ids(db, "SELECT obje_id AS id FROM ${S.LINK_INDI_OBJE.name} WHERE indi_id = ? AND obje_id = ?", individual, media).isEmpty()) conflict()
+            NoteOwner(S.LINK_OBJE_NOTE, "obje_id", media, Owner(individual, null))
+        }
         family != null -> {
             if (family !in families) conflict()
             NoteOwner(S.LINK_FAM_NOTE, "fam_id", family, Owner(individual, family))
@@ -81,10 +85,10 @@ private suspend fun requestedOwner(db: D1Database, individual: Int, families: Li
  * The owner of the stored [note]: the one the request names, which must link it. A request that
  * names nothing (an app of before) also finds a family note.
  */
-private suspend fun ownerOfNote(db: D1Database, note: Int, individual: Int, families: List<Int>, family: Int?, name: Int?, event: Int?): NoteOwner {
-    val owner = requestedOwner(db, individual, families, family, name, event)
+private suspend fun ownerOfNote(db: D1Database, note: Int, individual: Int, families: List<Int>, family: Int?, name: Int?, event: Int?, media: Int? = null): NoteOwner {
+    val owner = requestedOwner(db, individual, families, family, name, event, media)
     if (isLinked(db, owner, note)) return owner
-    if (family == null && name == null && event == null) {
+    if (family == null && name == null && event == null && media == null) {
         val linkedFamily = ids(db, "SELECT fam_id AS id FROM ${S.LINK_FAM_NOTE.name} WHERE note_id = ?", note).firstOrNull { it in families }
         if (linkedFamily != null) return NoteOwner(S.LINK_FAM_NOTE, "fam_id", linkedFamily, Owner(individual, linkedFamily))
     }
@@ -103,8 +107,8 @@ internal suspend fun saveNote(db: D1Database, request: NoteRequest, changed: Str
     val edit = request.note
     val families = partnerFamilies(db, request.individual)
     val id = edit.id
-    val owner = if (id != null) ownerOfNote(db, id, request.individual, families, edit.family, edit.name, edit.event)
-    else requestedOwner(db, request.individual, families, edit.family, edit.name, edit.event)
+    val owner = if (id != null) ownerOfNote(db, id, request.individual, families, edit.family, edit.name, edit.event, edit.media)
+    else requestedOwner(db, request.individual, families, edit.family, edit.name, edit.event, edit.media)
     noteProblem(edit)?.let { badRequest(it.english) }
     val text = normalizedNoteText(edit.text)
     val useIn = useInStatement(S.NOTE, id, edit.useIn)
@@ -121,7 +125,7 @@ internal suspend fun saveNote(db: D1Database, request: NoteRequest, changed: Str
 
 internal suspend fun deleteNote(db: D1Database, request: DeleteNoteRequest, changed: String, userId: Int? = null) {
     val families = partnerFamilies(db, request.individual)
-    val owner = ownerOfNote(db, request.note, request.individual, families, request.family, request.name, request.event)
+    val owner = ownerOfNote(db, request.note, request.individual, families, request.family, request.name, request.event, request.media)
     // The link goes; the note only when nothing else uses it (a shared note stays)
     val detail = "link to ${OWNER_NAMES[owner.ownerColumn] ?: owner.ownerColumn} ${owner.ownerId}"
     run(db, noteUnlinkStatements(owner, request.note, changed) + History(userId, changed).deleted(S.NOTE, request.note, detail))
@@ -134,7 +138,7 @@ private external interface NoteLinkRow {
 
 internal suspend fun moveNote(db: D1Database, request: MoveNoteRequest, changed: String, userId: Int? = null) {
     val families = partnerFamilies(db, request.individual)
-    val owner = ownerOfNote(db, request.note, request.individual, families, request.family, request.name, request.event)
+    val owner = ownerOfNote(db, request.note, request.individual, families, request.family, request.name, request.event, request.media)
     val links = db.prepare(
         "SELECT id, note_id FROM ${owner.link.name} WHERE ${owner.ownerColumn} = ? ORDER BY seq IS NULL, seq, id",
     ).bind(owner.ownerId).all<NoteLinkRow>().await().results.map { it.id to it.note_id }

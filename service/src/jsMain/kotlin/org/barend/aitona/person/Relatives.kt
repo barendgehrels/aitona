@@ -13,7 +13,7 @@ import org.barend.aitona.foundation.jsonResponse
 import org.barend.aitona.foundation.nowIso
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.serviceJson
-import org.barend.aitona.importer.GedcomDate
+import org.barend.aitona.gedcom.GedcomDate
 import org.barend.aitona.importer.PersonQuery
 import org.barend.aitona.tree.TreeChild
 import org.barend.aitona.tree.TreeEvent
@@ -34,47 +34,59 @@ suspend fun handleAddRelative(call: Call): Response {
 /** The ids of what [addRelative] made: the new individual and their family */
 internal data class AddedRelative(val individual: Int, val family: Int)
 
-private fun conflict(message: String): Nothing = throw ServiceException(ERROR_CODE_EDIT_CONFLICT, message, 409)
+internal fun conflict(message: String): Nothing = throw ServiceException(ERROR_CODE_EDIT_CONFLICT, message, 409)
 
 private external interface MaxRow {
     val n: Int?
 }
 
-private external interface SexRow {
+internal external interface SexRow {
     val gcSEX: String?
 }
 
-private external interface LinkRow {
+internal external interface LinkRow {
     val indi_id: Int
     val roletype: Int
 }
 
 /** The id a new row of [table] gets: never one handed out before (sqlite_sequence), also of a row deleted since */
-private suspend fun nextId(db: D1Database, table: String): Int =
+internal suspend fun nextId(db: D1Database, table: String): Int =
     (db.prepare("SELECT max(coalesce((SELECT max(id) FROM $table), 0), coalesce((SELECT seq FROM sqlite_sequence WHERE name = ?), 0)) AS n")
         .bind(table).first<MaxRow>().await()?.n ?: 0) + 1
 
 /** The next place of a child in [family] */
-private suspend fun nextChildSeq(db: D1Database, family: Int): Int =
+internal suspend fun nextChildSeq(db: D1Database, family: Int): Int =
     (db.prepare("SELECT max(seq) AS n FROM ${S.LINK_INDI_FAM.name} WHERE fam_id = ? AND roletype IN (${S.ROLE_CHILD}, ${S.ROLE_ADOPTED_CHILD})")
         .bind(family).first<MaxRow>().await()?.n ?: 0) + 1
 
 /** "@I12@" for record 12, as the additions import makes them; null when that one is taken (the export makes one) */
-private suspend fun newXref(db: D1Database, table: String, prefix: String, id: Int): String? {
+internal suspend fun newXref(db: D1Database, table: String, prefix: String, id: Int): String? {
     val xref = "@$prefix$id@"
     val taken = ids(db, "SELECT id FROM $table WHERE xref_id = ?", xref).isNotEmpty()
     return xref.takeUnless { taken }
 }
 
 /** The role of a partner of [sex]; a partner of unknown sex is husband unless the other one is */
-private fun partnerRole(sex: String?, otherSex: String? = null): Int = when {
+internal fun partnerRole(sex: String?, otherSex: String? = null): Int = when {
     sex == "F" -> S.ROLE_WIFE
     sex == "M" -> S.ROLE_HUSB
     otherSex == "M" -> S.ROLE_WIFE
     else -> S.ROLE_HUSB
 }
 
-private fun link(individual: Int, family: Int, seq: Int, role: Int) = SqlStatement(
+/**
+ * The role of the other partner of a family whose first partner has [ownRole]: the opposite one,
+ * except for a couple of one sex, who are husband and husband, or wife and wife.
+ */
+internal fun otherPartnerRole(ownRole: Int, ownSex: String?, otherSex: String?): Int = when {
+    ownSex in SAME_SEX_PARTNERS && ownSex == otherSex -> ownRole
+    ownRole == S.ROLE_HUSB -> S.ROLE_WIFE
+    else -> S.ROLE_HUSB
+}
+
+private val SAME_SEX_PARTNERS = setOf("M", "F")
+
+internal fun link(individual: Int, family: Int, seq: Int, role: Int) = SqlStatement(
     "INSERT INTO ${S.LINK_INDI_FAM.name} (indi_id, fam_id, seq, roletype) VALUES (?, ?, ?, ?)",
     listOf(individual, family, seq, role),
 )
@@ -129,11 +141,11 @@ internal suspend fun addRelative(db: D1Database, request: AddRelativeRequest, ch
                 val ownRole = partners.firstOrNull { it.indi_id == individual }?.roletype ?: partnerRole(ownSex, otherSex = sex)
                 family = chosen
                 isNewFamily = false
-                statements += link(added, family, 0, if (ownRole == S.ROLE_HUSB) S.ROLE_WIFE else S.ROLE_HUSB)
+                statements += link(added, family, 0, otherPartnerRole(ownRole, ownSex, sex))
             } else {
                 val ownRole = partnerRole(ownSex, otherSex = sex)
                 statements += link(individual, family, 0, ownRole)
-                statements += link(added, family, 0, if (ownRole == S.ROLE_HUSB) S.ROLE_WIFE else S.ROLE_HUSB)
+                statements += link(added, family, 0, otherPartnerRole(ownRole, ownSex, sex))
             }
         }
         RelativeKind.CHILD -> {
@@ -232,20 +244,25 @@ internal suspend fun relativeResponse(db: D1Database, individual: Int, added: Ad
     val name = db.prepare("SELECT searchname, gcSURN FROM ${S.NAME.name} WHERE indi_id = ? ORDER BY seq, id LIMIT 1")
         .bind(added.individual).first<NameRow>().await()
     val sex = db.prepare("SELECT gcSEX FROM ${S.INDI.name} WHERE id = ?").bind(added.individual).first<SexRow>().await()?.gcSEX
-    val links = db.prepare("SELECT indi_id, roletype FROM ${S.LINK_INDI_FAM.name} WHERE fam_id = ? ORDER BY seq, id")
-        .bind(added.family).all<LinkRow>().await().results.toList()
     return AddRelativeResponse(
         person = serviceJson.decodeFromString<PersonResponse>(json),
         added = TreeIndividual(
             added.individual, name?.searchname, name?.gcSURN, sex,
             birth = firstEvent(db, added.individual, "BIRT"), death = firstEvent(db, added.individual, "DEAT"),
         ),
-        family = TreeFamily(
-            added.family,
-            husband = links.firstOrNull { it.roletype == S.ROLE_HUSB }?.indi_id,
-            wife = links.firstOrNull { it.roletype == S.ROLE_WIFE }?.indi_id,
-            children = links.filter { it.roletype == S.ROLE_CHILD || it.roletype == S.ROLE_ADOPTED_CHILD }
-                .map { TreeChild(it.indi_id, adopted = it.roletype == S.ROLE_ADOPTED_CHILD) },
-        ),
+        family = treeFamily(db, added.family),
+    )
+}
+
+/** [family] as the tree index has it */
+internal suspend fun treeFamily(db: D1Database, family: Int): TreeFamily {
+    val links = db.prepare("SELECT indi_id, roletype FROM ${S.LINK_INDI_FAM.name} WHERE fam_id = ? ORDER BY seq, id")
+        .bind(family).all<LinkRow>().await().results.toList()
+    return TreeFamily(
+        family,
+        husband = links.firstOrNull { it.roletype == S.ROLE_HUSB }?.indi_id,
+        wife = links.firstOrNull { it.roletype == S.ROLE_WIFE }?.indi_id,
+        children = links.filter { it.roletype == S.ROLE_CHILD || it.roletype == S.ROLE_ADOPTED_CHILD }
+            .map { TreeChild(it.indi_id, adopted = it.roletype == S.ROLE_ADOPTED_CHILD) },
     )
 }

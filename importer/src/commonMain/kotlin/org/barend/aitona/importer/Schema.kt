@@ -108,6 +108,12 @@ const val COLUMN_CHAN = "gcCHAN"
  */
 const val COLUMN_USE_IN = "use_in"
 
+/**
+ * 1 for a name or an event that is known to be wrong: kept, to show that it was looked at, but
+ * not used for the tree and the charts; in GEDCOM the custom tag _WRONG Y
+ */
+const val COLUMN_IS_WRONG = "is_wrong"
+
 private fun int(name: String, since: Int = 1, droppedIn: Int? = null) = Column(name, ColumnType.INTEGER, since = since, droppedIn = droppedIn)
 private fun text(name: String, since: Int = 1, droppedIn: Int? = null) = Column(name, ColumnType.TEXT, since = since, droppedIn = droppedIn)
 private fun real(name: String, since: Int = 1) = Column(name, ColumnType.REAL, since = since)
@@ -160,6 +166,7 @@ object Schema {
             text("gcTYPE"), text("gcCAUS"), text("gcAGNC"), text("gcSTAT"), text("gcRESN"), text("gcTEMP"),
             text("HUSB_AGE"), text("WIFE_AGE"), ref("FAMC_FAM_ID", "gc_FAM", OnDelete.SET_NULL), text("gcADOP"),
             text(COLUMN_USE_IN, since = 4),
+            int(COLUMN_IS_WRONG, since = 8),
         ),
     )
     val SOUR = Table(
@@ -177,6 +184,7 @@ object Schema {
             // GEDCOM NAME.TYPE: birth, aka, immigrant, maiden, married, or a value of one's own
             text("gcTYPE", since = 2),
             text(COLUMN_USE_IN, since = 4),
+            int(COLUMN_IS_WRONG, since = 8),
         ),
         indexed = listOf("indi_id"),
     )

@@ -148,7 +148,8 @@ private fun FamilyTab(
     val layout = remember(genealogy, rootId, width, generations) { familyLayout(genealogy.shownIn(USE_FAMILY, rootId), rootId, width, generations) } ?: return
     ZoomableChart(
         title = stringResource(Res.string.charts_family_title, nameOf(genealogy, rootId)),
-        hint = stringResource(Res.string.charts_legend) + " · " + stringResource(Res.string.charts_family_hint),
+        hint = stringResource(Res.string.charts_legend),
+        // Omitted redundant hint (for now): + " · " + stringResource(Res.string.charts_family_hint),
         rootId = rootId,
         maxZoom = FAMILY_MAX_ZOOM,
         extra = { GenerationsChoice(generations) { generations = it } },

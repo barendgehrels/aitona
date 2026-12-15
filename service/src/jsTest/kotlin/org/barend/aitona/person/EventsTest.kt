@@ -14,6 +14,7 @@ import org.barend.aitona.testing.fakeD1
 import org.barend.aitona.testing.historyRows
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -138,6 +139,56 @@ class EventsTest {
         assertEquals(409, status { saveEvent(db, EventRequest(3, EventEdit(family = 1, code = "MARR")), changed) })
         // A family event needs a family
         assertEquals(400, status { saveEvent(db, EventRequest(1, EventEdit(code = "MARR")), changed) })
+    }
+
+    @Test
+    fun theAgesOfHusbandAndWife() = GlobalScope.promise {
+        val db = database()
+        // Without a date, sorted from the birth of the husband (2 OCT 1822) and his age
+        saveEvent(db, EventRequest(2, EventEdit(family = 1, code = "ENGA", husbandAge = "25y", wifeAge = "20y")), changed)
+        val engagement = person(db, 2).events.single { it.code == "ENGA" }
+        assertEquals("25y", engagement.husbandAge)
+        assertEquals("20y", engagement.wifeAge)
+        assertEquals("18471002e", engagement.sortDate)
+        assertEquals(1, count(db, "ai_edit_history WHERE record_id = ${engagement.id} AND detail LIKE '%husbandAge%'"))
+        saveEvent(db, EventRequest(1, EventEdit(id = engagement.id, code = "ENGA", wifeAge = "21y")), changed)
+        assertEquals(null, person(db, 1).events.single { it.code == "ENGA" }.husbandAge)
+        assertEquals(400, status { saveEvent(db, EventRequest(1, EventEdit(id = engagement.id, code = "ENGA", wifeAge = "young")), changed) })
+        // Only a family event has them
+        assertEquals(400, status { saveEvent(db, EventRequest(1, EventEdit(code = "OCCU", husbandAge = "30y")), changed) })
+    }
+
+    @Test
+    fun aWrongEvent() = GlobalScope.promise {
+        val db = database()
+        val birth = person(db, 1).events.single { it.code == "BIRT" }
+        assertFalse(birth.wrong)
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = birth.date!!, place = birth.place!!, wrong = true)), changed)
+        assertTrue(person(db, 1).events.single { it.code == "BIRT" }.wrong)
+        assertEquals(1, count(db, "ai_edit_history WHERE record_id = ${birth.id} AND detail = 'wrong'"))
+        // Not given: left as it is
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = "1823")), changed)
+        assertTrue(person(db, 1).events.single { it.code == "BIRT" }.wrong)
+        // A wrong birth does not sort an event by age
+        saveEvent(db, EventRequest(1, EventEdit(code = "OCCU", attribute = "Organist", age = "30y")), changed)
+        assertEquals("y030m000d000", person(db, 1).events.single { it.code == "OCCU" }.sortDate)
+        saveEvent(db, EventRequest(1, EventEdit(id = birth.id, code = "BIRT", date = "1823", wrong = false)), changed)
+        assertFalse(person(db, 1).events.single { it.code == "BIRT" }.wrong)
+    }
+
+    @Test
+    fun theTypesOfOnesOwn() = GlobalScope.promise {
+        val db = database()
+        assertEquals(emptyList(), ownEventTypes(db))
+        saveEvent(db, EventRequest(1, EventEdit(code = "EVEN", type = "Graduation ")), changed)
+        saveEvent(db, EventRequest(2, EventEdit(code = "EVEN", type = "Graduation")), changed)
+        saveEvent(db, EventRequest(2, EventEdit(family = 1, code = "EVEN", type = "anniversary")), changed)
+        saveEvent(db, EventRequest(3, EventEdit(code = "FACT", type = "Eye color")), changed)
+        saveEvent(db, EventRequest(3, EventEdit(code = "OCCU", type = "Organist")), changed)
+        assertEquals(
+            listOf(OwnEventType("EVEN", "anniversary"), OwnEventType("FACT", "Eye color"), OwnEventType("EVEN", "Graduation")),
+            ownEventTypes(db),
+        )
     }
 
     @Test

@@ -11,6 +11,7 @@ import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.nowIso
 import org.barend.aitona.foundation.requireDb
 import org.barend.aitona.foundation.decodeBody
+import org.barend.aitona.importer.COLUMN_IS_WRONG
 import org.barend.aitona.importer.COLUMN_USE_IN
 import org.barend.aitona.importer.Table
 import org.barend.aitona.importer.Schema as S
@@ -38,6 +39,7 @@ private external interface StoredNameRow {
     val gcTYPE: String?
     val seq: Int?
     val use_in: String?
+    val is_wrong: Int?
 }
 
 /**
@@ -48,9 +50,9 @@ internal suspend fun saveNames(db: D1Database, request: NamesRequest, changed: S
     val history = History(userId, changed)
     db.prepare("SELECT id FROM ${S.INDI.name} WHERE id = ?").bind(request.individual).first<Any>().await()
         ?: throw ServiceException(ERROR_CODE_GENERAL, "No such individual", 404)
-    val stored = db.prepare("SELECT id, gcName, gcTYPE, seq, $COLUMN_USE_IN FROM ${S.NAME.name} WHERE indi_id = ? ORDER BY seq, id")
+    val stored = db.prepare("SELECT id, gcName, gcTYPE, seq, $COLUMN_USE_IN, $COLUMN_IS_WRONG FROM ${S.NAME.name} WHERE indi_id = ? ORDER BY seq, id")
         .bind(request.individual).all<StoredNameRow>().await().results
-        .map { StoredName(it.id, it.gcName.orEmpty(), it.seq ?: 0, it.gcTYPE.orEmpty(), it.use_in) }
+        .map { StoredName(it.id, it.gcName.orEmpty(), it.seq ?: 0, it.gcTYPE.orEmpty(), it.use_in, it.is_wrong == 1) }
     val names = nameStatements(request.individual, stored, request.names, changed, history)
         ?: throw ServiceException(ERROR_CODE_EDIT_CONFLICT, "The names were changed meanwhile: reload the individual", 409)
     val refns = request.refns?.let { edits ->
@@ -61,8 +63,12 @@ internal suspend fun saveNames(db: D1Database, request: NamesRequest, changed: S
         refnStatements(request.individual, storedRefns, edits)
             ?: throw ServiceException(ERROR_CODE_EDIT_CONFLICT, "The references were changed meanwhile: reload the individual", 409)
     }.orEmpty()
-    val own = listOfNotNull(useInStatement(S.INDI, request.individual, request.useIn))
-    val individualChanges = changedFields("references" to refns.isNotEmpty(), COLUMN_USE_IN to own.isNotEmpty())
+    val record = request.record?.let { recordChange(db, request.individual, it, changed) }
+    val own = listOfNotNull(useInStatement(S.INDI, request.individual, request.useIn), record?.statement)
+    val individualChanges = listOfNotNull(
+        changedFields("references" to refns.isNotEmpty(), COLUMN_USE_IN to (request.useIn != null)),
+        record?.fields,
+    ).joinToString(", ").ifEmpty { null }
     val individualHistory = listOfNotNull(individualChanges?.let { history.updated(S.INDI, request.individual, it) })
     // The names bring the change date of the individual; else the references or their own use_in do
     val others = refns + own
@@ -70,6 +76,50 @@ internal suspend fun saveNames(db: D1Database, request: NamesRequest, changed: S
         individualHistory
     if (statements.isEmpty()) return
     db.batch(statements.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
+}
+
+private external interface RecordRow {
+    val xref_id: String?
+    val gcSEX: String?
+    val gcRIN: String?
+    val gcRFN: String?
+    val gcAFN: String?
+    val gcRESN: String?
+}
+
+/** The update of the individual's own fields, and their names ("sex, rin"); null when nothing changes */
+internal class RecordChange(val statement: SqlStatement, val fields: String)
+
+/** The tables whose records have an XREF: one id is used once in a GEDCOM file */
+private val XREF_TABLES = listOf(S.INDI, S.FAM, S.SOUR, S.REPO, S.NOTE, S.OBJE)
+
+internal suspend fun recordChange(db: D1Database, individual: Int, edit: IndividualRecordEdit, changed: String): RecordChange? {
+    val stored = db.prepare("SELECT xref_id, gcSEX, gcRIN, gcRFN, gcAFN, gcRESN FROM ${S.INDI.name} WHERE id = ?")
+        .bind(individual).first<RecordRow>().await() ?: throw ServiceException(ERROR_CODE_GENERAL, "No such individual", 404)
+    val xref = normalizedXref(edit.xrefId).orNone()
+    val rin = edit.rin.trim().orNone()
+    val rfn = edit.rfn.trim().orNone()
+    val afn = edit.afn.trim().orNone()
+    val resn = edit.resn.trim().orNone()
+    val fields = changedFields(
+        "sex" to (edit.sex != (stored.gcSEX.orNone() ?: "U")),
+        "id" to (xref != stored.xref_id.orNone()),
+        "rin" to (rin != stored.gcRIN.orNone()),
+        "rfn" to (rfn != stored.gcRFN.orNone()),
+        "afn" to (afn != stored.gcAFN.orNone()),
+        "restriction" to (resn != stored.gcRESN.orNone()),
+    ) ?: return null
+    if (xref != null && xref != stored.xref_id.orNone()) {
+        val taken = XREF_TABLES.any { table -> ids(db, "SELECT id FROM ${table.name} WHERE xref_id = ? LIMIT 1", xref).isNotEmpty() }
+        if (taken) badRequest(EditProblem.XREF_TAKEN.english)
+    }
+    return RecordChange(
+        SqlStatement(
+            "UPDATE ${S.INDI.name} SET gcSEX = ?, xref_id = ?, gcRIN = ?, gcRFN = ?, gcAFN = ?, gcRESN = ?, gcCHAN = ? WHERE id = ?",
+            listOf(edit.sex, xref, rin, rfn, afn, resn, changed, individual),
+        ),
+        fields,
+    )
 }
 
 /**
@@ -83,11 +133,18 @@ internal fun useInStatement(table: Table, id: Int?, useIn: String?): SqlStatemen
     else SqlStatement("UPDATE ${table.name} SET $COLUMN_USE_IN = ? WHERE id = (SELECT max(id) FROM ${table.name})", listOf(value))
 }
 
+/** Marks a name or an event as wrong or not: the one with [id], or the one just inserted when null */
+internal fun wrongStatement(table: Table, id: Int?, wrong: Boolean): SqlStatement {
+    val value = if (wrong) 1 else null
+    return if (id != null) SqlStatement("UPDATE ${table.name} SET $COLUMN_IS_WRONG = ? WHERE id = ?", listOf(value, id))
+    else SqlStatement("UPDATE ${table.name} SET $COLUMN_IS_WRONG = ? WHERE id = (SELECT max(id) FROM ${table.name})", listOf(value))
+}
+
 /** One SQL statement and its parameters */
 data class SqlStatement(val sql: String, val args: List<Any?>)
 
 /** A name as it is stored */
-data class StoredName(val id: Int, val gedcom: String, val seq: Int, val type: String = "", val useIn: String? = null)
+data class StoredName(val id: Int, val gedcom: String, val seq: Int, val type: String = "", val useIn: String? = null, val wrong: Boolean = false)
 
 /**
  * The statements that turn the [stored] names of [individual] into [edits], whose order gives the
@@ -121,6 +178,7 @@ internal fun nameStatements(
         // Where it is used: only when the edit says, and it differs
         val useIn = edit.useIn?.let { formatUseIn(parseUseIn(it)) }
         val useInChanged = edit.useIn != null && (old == null || useIn != old.useIn)
+        val wrongChanged = edit.wrong != null && edit.wrong != (old?.wrong ?: false)
         val oldParts = old?.let { nameParts(it.gedcom) }
         val fields = changedFields(
             "given" to (parts.given != (oldParts?.given ?: "")),
@@ -129,6 +187,7 @@ internal fun nameStatements(
             "type" to (type != (old?.type ?: "")),
             "order" to (old != null && old.seq != seq),
             COLUMN_USE_IN to useInChanged,
+            "wrong" to wrongChanged,
         )
         when {
             old == null -> result += SqlStatement(
@@ -147,6 +206,7 @@ internal fun nameStatements(
             )
         }
         if (useInChanged) result += useInStatement(S.NAME, old?.id, useIn.orEmpty())!!
+        if (wrongChanged) result += wrongStatement(S.NAME, old?.id, edit.wrong == true)
         if (history != null) {
             if (old == null) result += history.inserted(S.NAME, fields)
             else if (fields != null) result += history.updated(S.NAME, old.id, fields)

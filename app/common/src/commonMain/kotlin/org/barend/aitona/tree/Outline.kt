@@ -28,6 +28,10 @@ data class OutlineRow(
 private const val DESCENDANTS = "d"
 private const val SPOUSES = "s"
 private const val PEDIGREE = "p"
+private const val LEFT_OUT = "x"
+
+/** The group row of those left out of the tree, else the spouses */
+val OutlineRow.isLeftOutGroup: Boolean get() = individualId == null && key == LEFT_OUT
 
 /**
  * The visible rows of the tree in [mode]: the top level, and below every expanded row
@@ -74,6 +78,14 @@ fun outlineRows(genealogy: Genealogy, mode: TreeMode, expanded: Set<String>, nod
                     for (s in spouses) addIndividual("$SPOUSES/$s", 1, TreeChild(s), setOf(s))
                 }
             }
+            val leftOut = genealogy.leftOutOfTree
+            if (leftOut.isNotEmpty()) {
+                val isExpanded = LEFT_OUT in expanded
+                rows.add(OutlineRow(LEFT_OUT, 0, null, "${leftOut.size}", null, false, true, isExpanded))
+                if (isExpanded) {
+                    for (s in leftOut) addIndividual("$LEFT_OUT/$s", 1, TreeChild(s), setOf(s))
+                }
+            }
         }
         is TreeMode.Pedigree -> {
             val id = mode.individualId
@@ -89,6 +101,7 @@ fun parentKey(key: String): String? {
     return when {
         parts.size > 2 -> parts.dropLast(1).joinToString("/")
         parts.size == 2 && parts[0] == SPOUSES -> SPOUSES  // a spouse is below the group row
+        parts.size == 2 && parts[0] == LEFT_OUT -> LEFT_OUT
         else -> null
     }
 }
@@ -110,14 +123,17 @@ fun keyOf(genealogy: Genealogy, mode: TreeMode, individualId: Int): String? {
         TreeMode.Descendants -> {
             val roots = genealogy.roots.toSet()
             val spouses = genealogy.spouses.toSet()
+            val leftOut = genealogy.leftOutOfTree.toSet()
             // Up from the individual, to the nearest root; the nearest spouse if there is no root
             val below = mutableMapOf(individualId to individualId)   // ancestor to the one below it
             val todo = ArrayDeque(listOf(individualId))
             var spouse: Int? = null
+            var left: Int? = null
             while (todo.isNotEmpty()) {
                 val at = todo.removeFirst()
                 if (at in roots) return pathKey(DESCENDANTS, at, below)
                 if (spouse == null && at in spouses) spouse = at
+                if (left == null && at in leftOut) left = at
                 for (parent in genealogy.allParents(at)) {
                     if (parent !in below) {
                         below[parent] = at
@@ -125,7 +141,7 @@ fun keyOf(genealogy: Genealogy, mode: TreeMode, individualId: Int): String? {
                     }
                 }
             }
-            spouse?.let { pathKey(SPOUSES, it, below) }
+            spouse?.let { pathKey(SPOUSES, it, below) } ?: left?.let { pathKey(LEFT_OUT, it, below) }
         }
         is TreeMode.Pedigree -> {
             // Down from the individual whose ancestors are shown, along the parents the tree shows

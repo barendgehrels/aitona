@@ -2,9 +2,10 @@ package org.barend.aitona.person
 
 /**
  * Whom a note belongs to: the individual (all null), one of the families in which they are a
- * partner, one of their names, or one of their events (or of those families).
+ * partner, one of their names, one of their events (or of those families), or one of their
+ * images or files.
  */
-data class NoteTarget(val family: Int? = null, val name: Int? = null, val event: Int? = null)
+data class NoteTarget(val family: Int? = null, val name: Int? = null, val event: Int? = null, val media: Int? = null)
 
 /** A note of the individual's details, with whom it belongs to */
 data class NoteItem(val note: PersonNote, val target: NoteTarget)
@@ -16,7 +17,8 @@ data class NoteItem(val note: PersonNote, val target: NoteTarget)
 fun allNotes(person: PersonResponse): List<NoteItem> =
     person.notes.map { NoteItem(it, NoteTarget(family = it.family)) } +
         person.names.flatMap { name -> name.id?.let { id -> name.notes.map { NoteItem(it, NoteTarget(name = id)) } }.orEmpty() } +
-        person.events.flatMap { event -> event.notes.map { NoteItem(it, NoteTarget(event = event.id)) } }
+        person.events.flatMap { event -> event.notes.map { NoteItem(it, NoteTarget(event = event.id)) } } +
+        person.media.flatMap { media -> media.notes.map { NoteItem(it, NoteTarget(media = media.id)) } }
 
 /** Whether the note at [index] of [items] can move one place up (or down): within its own group */
 fun canMove(items: List<NoteItem>, index: Int, up: Boolean): Boolean {
@@ -28,4 +30,5 @@ fun canMove(items: List<NoteItem>, index: Int, up: Boolean): Boolean {
 fun noteTargets(person: PersonResponse, families: List<Int>): List<NoteTarget> =
     listOf(NoteTarget()) + families.map { NoteTarget(family = it) } +
         person.names.mapNotNull { it.id }.map { NoteTarget(name = it) } +
-        person.events.map { NoteTarget(event = it.id) }
+        person.events.map { NoteTarget(event = it.id) } +
+        person.media.map { NoteTarget(media = it.id) }

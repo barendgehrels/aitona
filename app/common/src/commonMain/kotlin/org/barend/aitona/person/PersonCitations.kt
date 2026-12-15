@@ -56,18 +56,27 @@ data class CitationDraft(
     val page: String = "",
     /** One of CITATION_QUALITIES, or empty */
     val quality: String = "",
+    /** The type of event cited ("BIRT"), and the role in it ("WITN") */
+    val eventType: String = "",
+    val role: String = "",
     /** Delete was pressed once: the editor asks to confirm */
     val confirmingDelete: Boolean = false,
     private val original: CitationEdit? = null,
 ) {
     val isNew: Boolean get() = id == null
 
-    val edit: CitationEdit get() = CitationEdit(id, source, page, quality, target.name, target.event, target.note)
+    val edit: CitationEdit get() = CitationEdit(id, source, page, quality, target.name, target.event, target.note, eventType, role)
 
     /** Null when the citation can be saved */
     val problem: UiText? get() = citationProblem(edit)?.text()
 
-    val isChanged: Boolean get() = original == null || edit.copy(page = page.trim()) != original
+    val isChanged: Boolean get() = original == null || edit.copy(page = page.trim(), eventType = eventType.trim(), role = role.trim()) != original
+
+    /** A new citation gets the source, page, quality, event and role of a copied one */
+    fun pasted(copied: CitationEdit, title: String) = copy(
+        source = copied.source, sourceTitle = title, page = copied.page, quality = copied.quality,
+        eventType = copied.eventType, role = copied.role,
+    )
 
     companion object {
         fun new(individual: Int) = CitationDraft(individual, id = null, target = CitationTarget())
@@ -76,6 +85,7 @@ data class CitationDraft(
             val c = item.citation
             val draft = CitationDraft(
                 individual, c.id, item.target, c.source ?: 0, c.title.orEmpty(), c.page.orEmpty(), c.quality.orEmpty(),
+                c.eventType.orEmpty(), c.role.orEmpty(),
             )
             return draft.copy(original = draft.edit)
         }

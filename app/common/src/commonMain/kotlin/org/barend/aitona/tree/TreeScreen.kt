@@ -45,11 +45,17 @@ import org.barend.aitona.person.NoPersonSelected
 import org.barend.aitona.person.MediaEditor
 import org.barend.aitona.person.RelativeEditor
 import org.barend.aitona.person.DeleteIndividualDialog
+import org.barend.aitona.person.LinkEditor
+import org.barend.aitona.person.UnlinkDialog
 import org.barend.aitona.person.RelativeKind
 import org.barend.aitona.person.NoteEditor
+import org.barend.aitona.person.NoteAccess
 import org.barend.aitona.person.NoteItem
+import org.barend.aitona.person.allNotes
 import org.barend.aitona.person.CitationItem
 import org.barend.aitona.person.CitationEditor
+import org.barend.aitona.person.SourceEditor
+import org.barend.aitona.person.RepositoryEditor
 import org.barend.aitona.person.PersonEvents
 import org.barend.aitona.person.PersonHeader
 import org.barend.aitona.person.ImageViewer
@@ -62,6 +68,7 @@ private class Editing(onAction: (TreeAction) -> Unit, canUploadMedia: Boolean) {
     val onEditNames: () -> Unit = { onAction(TreeAction.EditNames) }
     val onAddRelative: (RelativeKind) -> Unit = { onAction(TreeAction.AddRelative(it)) }
     val onDelete: () -> Unit = { onAction(TreeAction.DeleteIndividual) }
+    val onLinkAction: (TreeAction) -> Unit = onAction
     val onEditEvent: (Int) -> Unit = { onAction(TreeAction.EditEvent(it)) }
     val onAddEvent: () -> Unit = { onAction(TreeAction.AddEvent) }
     val onEditNote: (NoteItem) -> Unit = { onAction(TreeAction.EditNote(it)) }
@@ -150,14 +157,21 @@ fun TreeScreenContent(
         else NarrowLayout(uiState, onAction, editing)
     }
     val relations = uiState.relations
+    val noteAccess = uiState.person?.let { person ->
+        NoteAccess(
+            count = { target -> allNotes(person).count { it.target == target } },
+            add = { onAction(TreeAction.AddNoteTo(it)) },
+        )
+    }
     val eventDraft = uiState.eventDraft
     if (eventDraft != null && relations != null) {
         EventEditor(
-            eventDraft, relations, uiState.isSavingEvent,
+            eventDraft, relations, uiState.eventTypes.orEmpty(), uiState.isSavingEvent,
             onChange = { onAction(TreeAction.ChangeEvent(it)) },
             onSave = { onAction(TreeAction.SaveEvent) },
             onDelete = { onAction(TreeAction.DeleteEvent) },
             onCancel = { onAction(TreeAction.CancelEvent) },
+            notes = noteAccess,
         )
     }
     val noteDraft = uiState.noteDraft
@@ -178,6 +192,31 @@ fun TreeScreenContent(
             onSave = { onAction(TreeAction.SaveCitation) },
             onDelete = { onAction(TreeAction.DeleteCitation) },
             onCancel = { onAction(TreeAction.CancelCitation) },
+            onNewSource = { onAction(TreeAction.NewSource) },
+            onEditSource = { onAction(TreeAction.EditSource(it)) },
+            onCopy = { onAction(TreeAction.CopyCitation) },
+            onPaste = if (uiState.copiedCitation != null) ({ onAction(TreeAction.PasteCitation) }) else null,
+        )
+    }
+    // Over the citation editor: the source, and over that a repository
+    uiState.sourceDraft?.let { draft ->
+        SourceEditor(
+            draft, uiState.repositories, uiState.isSavingSource,
+            onChange = { onAction(TreeAction.ChangeSource(it)) },
+            onSave = { onAction(TreeAction.SaveSource) },
+            onDelete = { onAction(TreeAction.DeleteSource) },
+            onCancel = { onAction(TreeAction.CancelSource) },
+            onNewRepository = { onAction(TreeAction.NewRepository(it)) },
+            onEditRepository = { id, row -> onAction(TreeAction.EditRepository(id, row)) },
+        )
+    }
+    uiState.repositoryDraft?.let { draft ->
+        RepositoryEditor(
+            draft, uiState.isSavingRepository,
+            onChange = { onAction(TreeAction.ChangeRepository(it)) },
+            onSave = { onAction(TreeAction.SaveRepository) },
+            onDelete = { onAction(TreeAction.DeleteRepository) },
+            onCancel = { onAction(TreeAction.CancelRepository) },
         )
     }
     uiState.deleteConfirmation?.let { confirmation ->
@@ -196,6 +235,23 @@ fun TreeScreenContent(
             onCancel = { onAction(TreeAction.CancelRelative) },
         )
     }
+    uiState.linkDraft?.let { draft ->
+        LinkEditor(
+            draft, uiState.isSavingLink,
+            onSearch = { onAction(TreeAction.SearchLink(it)) },
+            onChoose = { onAction(TreeAction.ChooseLink(it)) },
+            onFamily = { onAction(TreeAction.ChooseLinkFamily(it)) },
+            onSave = { onAction(TreeAction.SaveLink) },
+            onCancel = { onAction(TreeAction.CancelLink) },
+        )
+    }
+    uiState.unlinkConfirmation?.let { confirmation ->
+        UnlinkDialog(
+            confirmation, uiState.isSavingLink,
+            onConfirm = { onAction(TreeAction.ConfirmUnlink) },
+            onCancel = { onAction(TreeAction.CancelUnlink) },
+        )
+    }
     uiState.mediaDraft?.let { draft ->
         MediaEditor(
             draft, uiState.isSavingMedia,
@@ -203,6 +259,7 @@ fun TreeScreenContent(
             onSave = { onAction(TreeAction.SaveMedia) },
             onDelete = { onAction(TreeAction.DeleteMedia) },
             onCancel = { onAction(TreeAction.CancelMedia) },
+            notes = noteAccess,
         )
     }
     uiState.namesDraft?.let { draft ->
@@ -211,11 +268,12 @@ fun TreeScreenContent(
             onChange = { onAction(TreeAction.ChangeNames(it)) },
             onSave = { onAction(TreeAction.SaveNames) },
             onCancel = { onAction(TreeAction.CancelNames) },
+            notes = noteAccess,
         )
     }
     uiState.imageView?.let { view ->
         val item = uiState.person?.media?.firstOrNull { it.id == view.media } ?: return@let
-        ImageViewer(view, item, item.sha256?.let { uiState.images[it] }, onAction, canEdit)
+        ImageViewer(view, item, item.sha256?.let { uiState.images[it] }, onAction, canEdit, noteAccess)
     }
 }
 
@@ -234,7 +292,7 @@ private fun WideLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, scr
             return@Row
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete, images = uiState.images, onAction = onAction)
+            PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete, images = uiState.images, onAction = onAction, onLinkAction = editing?.onLinkAction)
             HorizontalDivider()
             PersonEvents(
                 relations, uiState.person, Modifier.weight(0.55f).verticalScroll(rememberScrollState()),
@@ -242,7 +300,7 @@ private fun WideLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, scr
             )
             HorizontalDivider()
             PersonNotesAndMedia(
-                relations, uiState.person, uiState.thumbnails, onAction,
+                relations, uiState.person, uiState.thumbnails, onAction, failedMedia = uiState.failedMedia,
                 modifier = Modifier.weight(0.45f),
                 contentModifier = Modifier.verticalScroll(rememberScrollState()),
                 onEditNote = editing?.onEditNote, onMoveNote = editing?.onMoveNote, onAddNote = editing?.onAddNote,
@@ -282,11 +340,11 @@ private fun NarrowLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, e
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TextButton(onClick = { showDetails = false }) { Text(stringResource(Res.string.tree_back)) }
-        PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete, images = uiState.images, onAction = onAction)
+        PersonHeader(relations, uiState.person, uiState.isPersonLoading, onEditNames = editing?.onEditNames, onAddRelative = editing?.onAddRelative, onDelete = editing?.onDelete, images = uiState.images, onAction = onAction, onLinkAction = editing?.onLinkAction)
         HorizontalDivider()
         PersonEvents(relations, uiState.person, onEditEvent = editing?.onEditEvent, onAddEvent = editing?.onAddEvent)
         PersonNotesAndMedia(
-            relations, uiState.person, uiState.thumbnails, onAction,
+            relations, uiState.person, uiState.thumbnails, onAction, failedMedia = uiState.failedMedia,
             onEditNote = editing?.onEditNote, onMoveNote = editing?.onMoveNote, onAddNote = editing?.onAddNote,
             onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia,
             onEditCitation = editing?.onEditCitation, onMoveCitation = editing?.onMoveCitation, onAddCitation = editing?.onAddCitation,

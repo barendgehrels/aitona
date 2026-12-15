@@ -11,6 +11,26 @@ import org.barend.aitona.person.DeleteNoteRequest
 import org.barend.aitona.person.AddRelativeRequest
 import org.barend.aitona.person.AddRelativeResponse
 import org.barend.aitona.person.PATH_PERSON_RELATIVE
+import org.barend.aitona.person.FamiliesResponse
+import org.barend.aitona.person.SourceDetails
+import org.barend.aitona.person.SourceEdit
+import org.barend.aitona.person.SourceRequest
+import org.barend.aitona.person.RepositoriesResponse
+import org.barend.aitona.person.RepositoryEdit
+import org.barend.aitona.person.RepositoryRequest
+import org.barend.aitona.person.RepositorySummary
+import org.barend.aitona.person.PATH_SOURCE
+import org.barend.aitona.person.PATH_SOURCE_SAVE
+import org.barend.aitona.person.PATH_SOURCE_DELETE
+import org.barend.aitona.person.PATH_REPOSITORIES
+import org.barend.aitona.person.PATH_REPOSITORY_SAVE
+import org.barend.aitona.person.PATH_REPOSITORY_DELETE
+import org.barend.aitona.person.LinkRelativeRequest
+import org.barend.aitona.person.UnlinkRequest
+import org.barend.aitona.person.SortChildrenRequest
+import org.barend.aitona.person.PATH_PERSON_RELATIVE_LINK
+import org.barend.aitona.person.PATH_PERSON_RELATIVE_UNLINK
+import org.barend.aitona.person.PATH_PERSON_CHILDREN_SORT
 import org.barend.aitona.person.DeleteIndividualRequest
 import org.barend.aitona.person.DeleteIndividualResponse
 import org.barend.aitona.person.PATH_PERSON_DELETE
@@ -20,6 +40,7 @@ import org.barend.aitona.person.MediaArrowRequest
 import org.barend.aitona.person.MediaPersonRequest
 import org.barend.aitona.person.MEDIA_INDIVIDUAL_PARAMETER
 import org.barend.aitona.person.MEDIA_NAME_PARAMETER
+import org.barend.aitona.person.MEDIA_DATE_PARAMETER
 import org.barend.aitona.person.MEDIA_TITLE_PARAMETER
 import org.barend.aitona.person.PATH_PERSON_MEDIA
 import org.barend.aitona.person.PATH_PERSON_MEDIA_CHANGE
@@ -39,6 +60,8 @@ import org.barend.aitona.person.DeleteCitationRequest
 import org.barend.aitona.person.MoveCitationRequest
 import org.barend.aitona.person.SourcesResponse
 import org.barend.aitona.person.PATH_SOURCES
+import org.barend.aitona.person.PATH_EVENT_TYPES
+import org.barend.aitona.person.EventTypesResponse
 import org.barend.aitona.person.PATH_PERSON_CITATION
 import org.barend.aitona.person.PATH_PERSON_CITATION_DELETE
 import org.barend.aitona.person.PATH_PERSON_CITATION_MOVE
@@ -75,6 +98,26 @@ interface TreeGateway {
 
     suspend fun saveCitation(request: CitationRequest): Result<PersonResponse>
 
+    /** One source with all its fields */
+    suspend fun source(id: Int): Result<SourceDetails>
+
+    /** A new or changed source, as it is now */
+    suspend fun saveSource(edit: SourceEdit): Result<SourceDetails>
+
+    /** Deletes a source nobody cites; the sources left */
+    suspend fun deleteSource(id: Int): Result<SourcesResponse>
+
+    suspend fun repositories(): Result<RepositoriesResponse>
+
+    /** The EVEN and FACT types of the tree, for the event picker */
+    suspend fun eventTypes(): Result<EventTypesResponse>
+
+    /** A new or changed repository, as it is now */
+    suspend fun saveRepository(edit: RepositoryEdit): Result<RepositorySummary>
+
+    /** Deletes a repository no source names; the repositories left */
+    suspend fun deleteRepository(id: Int): Result<RepositoriesResponse>
+
     suspend fun deleteCitation(request: DeleteCitationRequest): Result<PersonResponse>
 
     suspend fun moveCitation(request: MoveCitationRequest): Result<PersonResponse>
@@ -82,11 +125,20 @@ interface TreeGateway {
     /** Adds a new individual as a relative; the answer has the individual anew, and the tree's changes */
     suspend fun addRelative(request: AddRelativeRequest): Result<AddRelativeResponse>
 
+    /** Links someone in the tree as a relative; the answer has the individual anew, and the changed family */
+    suspend fun linkRelative(request: LinkRelativeRequest): Result<FamiliesResponse>
+
+    /** Takes the individual out of a family */
+    suspend fun unlink(request: UnlinkRequest): Result<FamiliesResponse>
+
+    /** The children of one of the individual's families, by birth date */
+    suspend fun sortChildren(request: SortChildrenRequest): Result<FamiliesResponse>
+
     /** Deletes an individual, or tells what would go with them (preview) */
     suspend fun deleteIndividual(request: DeleteIndividualRequest): Result<DeleteIndividualResponse>
 
     /** Uploads a file ([name], [bytes]) for [individual], with [title]; the answer is the individual anew */
-    suspend fun addMedia(individual: Int, name: String, title: String, bytes: ByteArray): Result<PersonResponse>
+    suspend fun addMedia(individual: Int, name: String, title: String, date: String?, bytes: ByteArray): Result<PersonResponse>
 
     suspend fun changeMedia(request: ChangeMediaRequest): Result<PersonResponse>
 
@@ -157,6 +209,34 @@ class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
         NetworkClient.postJson<CitationRequest, PersonResponse>(PATH_PERSON_CITATION, request, idToken)
     }
 
+    override suspend fun source(id: Int): Result<SourceDetails> = session.withIdToken { idToken ->
+        NetworkClient.postJson<SourceRequest, SourceDetails>(PATH_SOURCE, SourceRequest(id), idToken)
+    }
+
+    override suspend fun saveSource(edit: SourceEdit): Result<SourceDetails> = session.withIdToken { idToken ->
+        NetworkClient.postJson<SourceEdit, SourceDetails>(PATH_SOURCE_SAVE, edit, idToken)
+    }
+
+    override suspend fun deleteSource(id: Int): Result<SourcesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<SourceRequest, SourcesResponse>(PATH_SOURCE_DELETE, SourceRequest(id), idToken)
+    }
+
+    override suspend fun eventTypes(): Result<EventTypesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<Unit, EventTypesResponse>(PATH_EVENT_TYPES, idToken = idToken)
+    }
+
+    override suspend fun repositories(): Result<RepositoriesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<Unit, RepositoriesResponse>(PATH_REPOSITORIES, idToken = idToken)
+    }
+
+    override suspend fun saveRepository(edit: RepositoryEdit): Result<RepositorySummary> = session.withIdToken { idToken ->
+        NetworkClient.postJson<RepositoryEdit, RepositorySummary>(PATH_REPOSITORY_SAVE, edit, idToken)
+    }
+
+    override suspend fun deleteRepository(id: Int): Result<RepositoriesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<RepositoryRequest, RepositoriesResponse>(PATH_REPOSITORY_DELETE, RepositoryRequest(id), idToken)
+    }
+
     override suspend fun deleteCitation(request: DeleteCitationRequest): Result<PersonResponse> = session.withIdToken { idToken ->
         NetworkClient.postJson<DeleteCitationRequest, PersonResponse>(PATH_PERSON_CITATION_DELETE, request, idToken)
     }
@@ -169,14 +249,31 @@ class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
         NetworkClient.postJson<AddRelativeRequest, AddRelativeResponse>(PATH_PERSON_RELATIVE, request, idToken)
     }
 
+    override suspend fun linkRelative(request: LinkRelativeRequest): Result<FamiliesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<LinkRelativeRequest, FamiliesResponse>(PATH_PERSON_RELATIVE_LINK, request, idToken)
+    }
+
+    override suspend fun unlink(request: UnlinkRequest): Result<FamiliesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<UnlinkRequest, FamiliesResponse>(PATH_PERSON_RELATIVE_UNLINK, request, idToken)
+    }
+
+    override suspend fun sortChildren(request: SortChildrenRequest): Result<FamiliesResponse> = session.withIdToken { idToken ->
+        NetworkClient.postJson<SortChildrenRequest, FamiliesResponse>(PATH_PERSON_CHILDREN_SORT, request, idToken)
+    }
+
     override suspend fun deleteIndividual(request: DeleteIndividualRequest): Result<DeleteIndividualResponse> =
         session.withIdToken { idToken ->
             NetworkClient.postJson<DeleteIndividualRequest, DeleteIndividualResponse>(PATH_PERSON_DELETE, request, idToken)
         }
 
-    override suspend fun addMedia(individual: Int, name: String, title: String, bytes: ByteArray): Result<PersonResponse> =
+    override suspend fun addMedia(individual: Int, name: String, title: String, date: String?, bytes: ByteArray): Result<PersonResponse> =
         session.withIdToken { idToken ->
-            val parameters = mapOf(MEDIA_INDIVIDUAL_PARAMETER to "$individual", MEDIA_NAME_PARAMETER to name, MEDIA_TITLE_PARAMETER to title)
+            val parameters = buildMap {
+                put(MEDIA_INDIVIDUAL_PARAMETER, "$individual")
+                put(MEDIA_NAME_PARAMETER, name)
+                put(MEDIA_TITLE_PARAMETER, title)
+                date?.let { put(MEDIA_DATE_PARAMETER, it) }
+            }
             NetworkClient.postBytes<PersonResponse>(PATH_PERSON_MEDIA, parameters, bytes, contentTypeOf(name), idToken)
         }
 

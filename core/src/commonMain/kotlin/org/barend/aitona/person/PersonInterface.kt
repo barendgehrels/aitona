@@ -20,6 +20,8 @@ data class PersonResponse(
     val rin: String? = null,
     val rfn: String? = null,
     val afn: String? = null,
+    /** GEDCOM RESN: "confidential", "locked" or "privacy" */
+    val resn: String? = null,
     /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
     val useIn: String? = null,
     val refns: List<PersonRefn> = emptyList(),
@@ -61,6 +63,8 @@ data class PersonName(
     val type: String? = null,
     /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
     val useIn: String? = null,
+    /** Known to be wrong: kept, but not used for the tree and the charts, and not shown in the Viewer */
+    val wrong: Boolean = false,
     /** The sources cited for this name: they go when the name is removed */
     val citations: Int = 0,
     /** Its notes, in their order */
@@ -85,6 +89,11 @@ data class PersonEvent(
     val cause: String? = null,
     /** For a family event: the family, so the app can name the partner */
     val family: Int? = null,
+    /** Of a family event: the age of the husband, and of the wife, at it */
+    val husbandAge: String? = null,
+    val wifeAge: String? = null,
+    /** Known to be wrong: kept, but not used for the tree and the charts, and not shown in the Viewer */
+    val wrong: Boolean = false,
     /** Where it is used, or not: "fan, -family" (see UseIn.kt); null for none */
     val useIn: String? = null,
     /** Its notes, in their order; also those on its place or address */
@@ -124,6 +133,8 @@ data class PersonMedia(
     val title: String? = null,
     val file: String? = null,
     val form: String? = null,
+    /** The date of the image (GEDCOM _DATE, not standard GEDCOM): "15 MAY 1995", null for none */
+    val date: String? = null,
     /** Null when the file is not uploaded */
     val sha256: String? = null,
     val contentType: String? = null,
@@ -139,6 +150,8 @@ data class PersonMedia(
     val portrait: Boolean = false,
     /** The part of the image that is the portrait; null for the whole image */
     val crop: Crop? = null,
+    /** Its notes, in their order */
+    val notes: List<PersonNote> = emptyList(),
 )
 
 /**

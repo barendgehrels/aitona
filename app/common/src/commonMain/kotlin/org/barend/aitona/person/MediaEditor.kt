@@ -3,13 +3,13 @@ package org.barend.aitona.person
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_cancel
 import org.barend.aitona.resources.button_save
-import org.barend.aitona.resources.button_remove
 import org.barend.aitona.resources.button_upload
 import org.barend.aitona.resources.media_new_image
 import org.barend.aitona.resources.media_new_file
 import org.barend.aitona.resources.media_image
 import org.barend.aitona.resources.media_file
 import org.barend.aitona.resources.label_title
+import org.barend.aitona.resources.label_date
 import org.barend.aitona.resources.media_image_shared
 import org.barend.aitona.resources.media_file_shared
 import org.barend.aitona.resources.media_remove_image_shared_confirm
@@ -51,6 +51,8 @@ fun MediaEditor(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
+    /** The note icon: for a file stored already */
+    notes: NoteAccess? = null,
 ) {
     Dialog(onDismissRequest = { if (!isSaving) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 560.dp)) {
@@ -71,6 +73,8 @@ fun MediaEditor(
                     draft.title, { onChange(draft.copy(title = it)) }, label = { Text(stringResource(Res.string.label_title)) },
                     singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth(),
                 )
+                DateField(stringResource(Res.string.label_date), draft.date, enabled) { onChange(draft.copy(date = it)) }
+                notes?.let { NoteButton(it, draft.id?.let { id -> NoteTarget(media = id) }, enabled) }
                 if (draft.shared) Text(stringResource(if (image) Res.string.media_image_shared else Res.string.media_file_shared), style = small)
                 draft.problem?.let { Text(it.text(), color = MaterialTheme.colorScheme.error, style = small) }
                 if (draft.confirmingDelete) {
@@ -81,11 +85,11 @@ fun MediaEditor(
                     Text(stringResource(question), color = MaterialTheme.colorScheme.error, style = small)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!draft.isNew) OutlinedButton(onClick = onDelete, enabled = enabled) { Text(stringResource(Res.string.button_remove)) }
+                    if (!draft.isNew) DeleteButton(onDelete, enabled)
                     if (isSaving) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onCancel, enabled = enabled) { Text(stringResource(Res.string.button_cancel)) }
-                    Button(onClick = onSave, enabled = enabled && draft.isChanged && draft.problem == null) {
+                    Button(onClick = onSave, enabled = enabled && draft.isChanged && draft.problem == null && draft.isDateValid) {
                         Text(stringResource(if (draft.isNew) Res.string.button_upload else Res.string.button_save))
                     }
                 }

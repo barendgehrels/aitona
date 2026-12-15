@@ -9,14 +9,15 @@ import org.barend.aitona.foundation.ERROR_CODE_EDIT_CONFLICT
 import org.barend.aitona.foundation.ERROR_CODE_GENERAL
 import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.decodeBody
+import org.barend.aitona.foundation.jsonResponse
 import org.barend.aitona.foundation.nowIso
 import org.barend.aitona.foundation.requireDb
+import org.barend.aitona.importer.COLUMN_IS_WRONG
 import org.barend.aitona.importer.COLUMN_USE_IN
-import org.barend.aitona.importer.GedcomDate
-import org.barend.aitona.importer.dateAgeToSortDate
-import org.barend.aitona.importer.gedcomDateToSortDate
-import org.barend.aitona.importer.parseAge
-import org.barend.aitona.importer.parseGedcomDate
+import org.barend.aitona.gedcom.GedcomDate
+import org.barend.aitona.gedcom.dateAgeToSortDate
+import org.barend.aitona.gedcom.gedcomDateToSortDate
+import org.barend.aitona.gedcom.parseGedcomDate
 import org.barend.aitona.importer.Schema as S
 import web.http.Response
 
@@ -50,10 +51,7 @@ private fun conflict(): Nothing =
 internal fun checkedDate(input: String): String? {
     val date = normalizedDate(input)
     if (date.isEmpty()) return null
-    val isPhrase = date.startsWith("(") && date.endsWith(")")
-    if (!isPhrase && !parseGedcomDate(date).date.hasDate) {
-        badRequest("'$date' is not a date: write it as 2 OCT 1822, OCT 1822, 1822, ABT 1850, BEF 1900, AFT 1900, BET 1850 AND 1860, FROM 1900 TO 1905, or 15-05-1995")
-    }
+    if (!isValidDate(date)) badRequest("'$date': ${EditProblem.DATE_INVALID.english}")
     return date
 }
 
@@ -61,7 +59,7 @@ internal fun checkedDate(input: String): String? {
 internal fun checkedAge(input: String): String? {
     val age = input.trim()
     if (age.isEmpty()) return null
-    if (parseAge(age) == null) badRequest("'$age' is not an age: write it as 42y, 42y 3m, 6m 2d, or CHILD")
+    if (!isValidAge(age)) badRequest("'$age': ${EditProblem.AGE_INVALID.english}")
     return age
 }
 
@@ -84,7 +82,10 @@ private external interface StoredEventRow {
     val gcPLAC: String?
     val gcAge: String?
     val gcCAUS: String?
+    val HUSB_AGE: String?
+    val WIFE_AGE: String?
     val use_in: String?
+    val is_wrong: Int?
 }
 
 internal suspend fun ids(db: D1Database, sql: String, vararg args: Any?): List<Int> =
@@ -131,29 +132,66 @@ internal suspend fun saveEvent(db: D1Database, request: EventRequest, changed: S
         place = edit.place.trim().ifEmpty { null },
         age = checkedAge(edit.age),
         cause = edit.cause.trim().ifEmpty { null },
+        husbandAge = if (owner.family != null) checkedAge(edit.husbandAge) else null,
+        wifeAge = if (owner.family != null) checkedAge(edit.wifeAge) else null,
     )
-    // An event with only an age is sorted from the birth date
-    val birth = if (owner.family == null && fields.code != "BIRT") {
-        db.prepare(
-            "SELECT e.gcDate FROM ${S.LINK_INDI_EVEN.name} l JOIN ${S.EVEN.name} e ON e.id = l.even_id " +
-                "WHERE l.indi_id = ? AND e.code = 'BIRT' ORDER BY e.id LIMIT 1",
-        ).bind(owner.individual).first<DateRow>().await()?.gcDate?.let { parseGedcomDate(it) }
-    } else {
-        null
+    // An event with only an age is sorted from the birth date: of the individual, or of the
+    // partner whose age a family event has
+    val birth = when {
+        fields.date != null -> null
+        owner.family == null -> if (fields.code != "BIRT") birthDate(db, owner.individual) else null
+        else -> partnerRole(fields)?.let { role ->
+            ids(db, "SELECT indi_id AS id FROM ${S.LINK_INDI_FAM.name} WHERE fam_id = ? AND roletype = ? ORDER BY id LIMIT 1", owner.family, role)
+                .firstOrNull()?.let { birthDate(db, it) }
+        }
     }
     val useIn = useInStatement(S.EVEN, id, edit.useIn)
     val history = History(userId, changed)
+    val old = id?.let {
+        db.prepare("SELECT code, attribute, gcTYPE, gcDate, gcPLAC, gcAge, gcCAUS, HUSB_AGE, WIFE_AGE, $COLUMN_USE_IN, $COLUMN_IS_WRONG FROM ${S.EVEN.name} WHERE id = ?")
+            .bind(it).first<StoredEventRow>().await()
+    }
+    val wrongChanged = edit.wrong != null && edit.wrong != (old?.is_wrong == 1)
+    val wrong = if (wrongChanged) wrongStatement(S.EVEN, id, edit.wrong == true) else null
     val historyRow = if (id == null) {
-        history.inserted(S.EVEN, eventChanges(null, fields, useIn != null))
+        history.inserted(S.EVEN, eventChanges(null, fields, useIn != null, wrongChanged))
     } else {
-        val old = db.prepare("SELECT code, attribute, gcTYPE, gcDate, gcPLAC, gcAge, gcCAUS, $COLUMN_USE_IN FROM ${S.EVEN.name} WHERE id = ?")
-            .bind(id).first<StoredEventRow>().await()
         val oldUseIn = old?.use_in?.let { formatUseIn(parseUseIn(it)) }.orEmpty()
-        eventChanges(old, fields, edit.useIn != null && formatUseIn(parseUseIn(edit.useIn.orEmpty())) != oldUseIn)
+        eventChanges(old, fields, edit.useIn != null && formatUseIn(parseUseIn(edit.useIn.orEmpty())) != oldUseIn, wrongChanged)
             ?.let { history.updated(S.EVEN, id, it) }
     }
-    val statements = eventStatements(owner, id, fields, birth ?: GedcomDate.NONE, changed) + listOfNotNull(useIn, historyRow)
+    val statements = eventStatements(owner, id, fields, birth ?: GedcomDate.NONE, changed) + listOfNotNull(useIn, wrong, historyRow)
     db.batch(statements.map { db.prepare(it.sql).bind(*it.args.toTypedArray()) }.toTypedArray()).await()
+}
+
+/** POST /event-types: the EVEN and FACT types of the tree, for the event picker */
+suspend fun handleEventTypes(call: Call): Response {
+    requirePermission(call, Permission.EDIT)
+    return jsonResponse(EventTypesResponse(ownEventTypes(requireDb(call.env))))
+}
+
+private external interface OwnTypeRow {
+    val code: String
+    val gcTYPE: String
+}
+
+internal suspend fun ownEventTypes(db: D1Database): List<OwnEventType> = db.prepare(
+    "SELECT DISTINCT code, trim(gcTYPE) AS gcTYPE FROM ${S.EVEN.name} " +
+        "WHERE code IN ('EVEN', 'FACT') AND trim(coalesce(gcTYPE, '')) <> '' ORDER BY gcTYPE COLLATE NOCASE, code LIMIT ?",
+).bind(MAX_OWN_EVENT_TYPES).all<OwnTypeRow>().await().results.map { OwnEventType(it.code, it.gcTYPE) }
+
+/** The birth date of [individual]; null without one */
+private suspend fun birthDate(db: D1Database, individual: Int): GedcomDate? = db.prepare(
+    "SELECT e.gcDate FROM ${S.LINK_INDI_EVEN.name} l JOIN ${S.EVEN.name} e ON e.id = l.even_id " +
+        "WHERE l.indi_id = ? AND e.code = 'BIRT' AND coalesce(e.$COLUMN_IS_WRONG, 0) = 0 ORDER BY e.id LIMIT 1",
+).bind(individual).first<DateRow>().await()?.gcDate?.let { parseGedcomDate(it) }
+
+/** Of a family event without a date: the partner whose age sorts it, the husband first */
+private fun partnerRole(fields: EventFields): Int? = when {
+    fields.age != null -> null
+    fields.husbandAge != null -> S.ROLE_HUSB
+    fields.wifeAge != null -> S.ROLE_WIFE
+    else -> null
 }
 
 internal suspend fun deleteEvent(db: D1Database, request: DeleteEventRequest, changed: String, userId: Int? = null) {
@@ -164,7 +202,7 @@ internal suspend fun deleteEvent(db: D1Database, request: DeleteEventRequest, ch
 }
 
 /** The fields of [fields] that differ from [old] (for a new event: those it has) */
-private fun eventChanges(old: StoredEventRow?, fields: EventFields, useInChanged: Boolean): String? = changedFields(
+private fun eventChanges(old: StoredEventRow?, fields: EventFields, useInChanged: Boolean, wrongChanged: Boolean): String? = changedFields(
     "code" to (old != null && old.code != fields.code),
     "attribute" to (old?.attribute.orNone() != fields.attribute),
     "type" to (old?.gcTYPE.orNone() != fields.type),
@@ -172,7 +210,10 @@ private fun eventChanges(old: StoredEventRow?, fields: EventFields, useInChanged
     "place" to (old?.gcPLAC.orNone() != fields.place),
     "age" to (old?.gcAge.orNone() != fields.age),
     "cause" to (old?.gcCAUS.orNone() != fields.cause),
+    "husbandAge" to (old?.HUSB_AGE.orNone() != fields.husbandAge),
+    "wifeAge" to (old?.WIFE_AGE.orNone() != fields.wifeAge),
     COLUMN_USE_IN to useInChanged,
+    "wrong" to wrongChanged,
 )
 
 /** The checked fields of an event; null is no value */
@@ -184,7 +225,13 @@ internal data class EventFields(
     val place: String?,
     val age: String?,
     val cause: String?,
-)
+    /** Of a family event: the ages of the partners at it */
+    val husbandAge: String? = null,
+    val wifeAge: String? = null,
+) {
+    /** The age that sorts an event without a date */
+    val sortAge: String? get() = age ?: husbandAge ?: wifeAge
+}
 
 /** The record an event belongs to, for its change date */
 internal fun ownerChange(owner: Owner, changed: String): SqlStatement =
@@ -196,9 +243,12 @@ internal fun ownerChange(owner: Owner, changed: String): SqlStatement =
  * importer makes them. A changed place loses its coordinates, which were those of the old place.
  */
 internal fun eventStatements(owner: Owner, id: Int?, fields: EventFields, birth: GedcomDate, changed: String): List<SqlStatement> {
-    val sortDate = dateAgeToSortDate(fields.code, fields.date.orEmpty(), fields.age.orEmpty(), false, birth)
+    val sortDate = dateAgeToSortDate(fields.code, fields.date.orEmpty(), fields.sortAge.orEmpty(), false, birth)
     val sortDate2 = fields.date?.let { gedcomDateToSortDate(parseGedcomDate(it)).second }?.ifEmpty { null }
-    val values = listOf(fields.code, fields.attribute, fields.type, fields.date, fields.place, fields.age, fields.cause, sortDate, sortDate2, changed)
+    val values = listOf(
+        fields.code, fields.attribute, fields.type, fields.date, fields.place, fields.age, fields.cause,
+        fields.husbandAge, fields.wifeAge, sortDate, sortDate2, changed,
+    )
     if (id == null) {
         val link = if (owner.family != null) {
             SqlStatement("INSERT INTO ${S.LINK_FAM_EVEN.name} (fam_id, even_id) VALUES (?, (SELECT max(id) FROM ${S.EVEN.name}))", listOf(owner.family))
@@ -207,8 +257,8 @@ internal fun eventStatements(owner: Owner, id: Int?, fields: EventFields, birth:
         }
         return listOf(
             SqlStatement(
-                "INSERT INTO ${S.EVEN.name} (code, attribute, gcTYPE, gcDate, gcPLAC, gcAge, gcCAUS, sort_date, sort_date2, gcCHAN) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO ${S.EVEN.name} (code, attribute, gcTYPE, gcDate, gcPLAC, gcAge, gcCAUS, HUSB_AGE, WIFE_AGE, sort_date, sort_date2, gcCHAN) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             ),
             link,
@@ -220,7 +270,7 @@ internal fun eventStatements(owner: Owner, id: Int?, fields: EventFields, birth:
             "UPDATE ${S.EVEN.name} SET " +
                 "gcLATI = CASE WHEN gcPLAC IS ? THEN gcLATI ELSE NULL END, " +
                 "gcLONG = CASE WHEN gcPLAC IS ? THEN gcLONG ELSE NULL END, " +
-                "code = ?, attribute = ?, gcTYPE = ?, gcDate = ?, gcPLAC = ?, gcAge = ?, gcCAUS = ?, " +
+                "code = ?, attribute = ?, gcTYPE = ?, gcDate = ?, gcPLAC = ?, gcAge = ?, gcCAUS = ?, HUSB_AGE = ?, WIFE_AGE = ?, " +
                 "sort_date = ?, sort_date2 = ?, gcCHAN = ? WHERE id = ?",
             listOf(fields.place, fields.place) + values + id,
         ),

@@ -24,7 +24,7 @@ data class NoteDraft(
 ) {
     val isNew: Boolean get() = id == null
 
-    val edit: NoteEdit get() = NoteEdit(id, target.family, text, target.name, target.event)
+    val edit: NoteEdit get() = NoteEdit(id, target.family, text, target.name, target.event, target.media)
 
     /** Null when the note can be saved */
     val problem: UiText? get() = noteProblem(edit)?.text()

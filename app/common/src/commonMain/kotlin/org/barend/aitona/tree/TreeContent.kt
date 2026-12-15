@@ -17,6 +17,7 @@ import org.barend.aitona.resources.node_death
 import org.barend.aitona.resources.node_descendants
 import org.barend.aitona.resources.node_id
 import org.barend.aitona.resources.tree_spouses
+import org.barend.aitona.resources.tree_left_out
 import org.barend.aitona.resources.adopted
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -414,6 +415,7 @@ private fun TreeRow(row: OutlineRow, selected: Boolean, onAction: (TreeAction) -
         )
         Text(
             when {
+                row.isLeftOutGroup -> stringResource(Res.string.tree_left_out, row.text)
                 row.individualId == null -> stringResource(Res.string.tree_spouses, row.text)
                 row.adopted -> stringResource(Res.string.adopted, row.text)
                 else -> row.text

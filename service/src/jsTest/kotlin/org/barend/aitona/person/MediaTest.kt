@@ -69,7 +69,7 @@ class MediaTest {
     @Test
     fun addChangeAndDelete() = GlobalScope.promise {
         val db = database()
-        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", changed)
+        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", null, changed)
         val added = person(db, 3).media.single()
         assertEquals("Opa", added.title)
         assertEquals(sha, added.sha256)
@@ -85,6 +85,16 @@ class MediaTest {
         assertEquals(0, count(db, "gc_OBJE WHERE id = ${added.id}"))
         // The file stays stored
         assertEquals(1, count(db, "ai_media"))
+    }
+
+    @Test
+    fun theDateOfAnImage() = GlobalScope.promise {
+        val db = database()
+        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", "1920", changed)
+        assertEquals("1920", person(db, 3).media.single().date)
+        changeMedia(db, ChangeMediaRequest(3, person(db, 3).media.single().id, "Opa", "15 MAY 1920"), changed)
+        assertEquals("15 MAY 1920", person(db, 3).media.single().date)
+        assertEquals(400, status { changeMedia(db, ChangeMediaRequest(3, person(db, 3).media.single().id, "Opa", "soon"), changed) })
     }
 
     @Test
@@ -105,6 +115,42 @@ class MediaTest {
         assertEquals(0, count(db, "gc_OBJE"))
         assertEquals(0, count(db, "gc_NOTE"))
         assertEquals(0, count(db, "link_OBJE_NOTE"))
+    }
+
+    @Test
+    fun notesOfAnImage() = GlobalScope.promise {
+        val db = database()
+        val wedding = person(db, 1).media.single()
+        assertEquals(listOf("In the garden"), wedding.notes.map { it.text })
+
+        saveNote(db, NoteRequest(1, NoteEdit(media = wedding.id, text = "Taken in May")), changed)
+        // The image is shared, and so are its notes
+        assertEquals(listOf("In the garden", "Taken in May"), person(db, 2).media.single().notes.map { it.text })
+        val added = person(db, 1).media.single().notes.last()
+        saveNote(db, NoteRequest(1, NoteEdit(id = added.id, media = wedding.id, text = "Taken in June")), changed)
+        assertEquals("Taken in June", person(db, 1).media.single().notes.last().text)
+
+        moveNote(db, MoveNoteRequest(1, added.id!!, up = true, media = wedding.id), changed)
+        assertEquals(listOf("Taken in June", "In the garden"), person(db, 1).media.single().notes.map { it.text })
+        deleteNote(db, DeleteNoteRequest(1, added.id!!, media = wedding.id), changed)
+        assertEquals(listOf("In the garden"), person(db, 1).media.single().notes.map { it.text })
+        assertEquals(0, count(db, "gc_NOTE WHERE id = ${added.id}"))
+
+        // Not Peter's image, and a note of the image isn't one of the individual
+        assertEquals(409, status { saveNote(db, NoteRequest(3, NoteEdit(media = wedding.id, text = "x")), changed) })
+        val garden = person(db, 1).media.single().notes.single()
+        assertEquals(409, status { deleteNote(db, DeleteNoteRequest(1, garden.id!!), changed) })
+    }
+
+    @Test
+    fun theNotesOfAnImageGoWithIt() = GlobalScope.promise {
+        val db = database()
+        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", null, changed)
+        val opa = person(db, 3).media.single()
+        saveNote(db, NoteRequest(3, NoteEdit(media = opa.id, text = "Found in an attic")), changed)
+        val notes = count(db, "gc_NOTE")
+        deleteMedia(db, DeleteMediaRequest(3, opa.id), changed)
+        assertEquals(notes - 1, count(db, "gc_NOTE"))
     }
 
     @Test
@@ -141,7 +187,7 @@ class MediaTest {
     @Test
     fun sharedWithSomeoneElse() = GlobalScope.promise {
         val db = database()
-        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", changed)
+        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", null, changed)
         val opa = person(db, 3).media.single()
 
         // John is on Peter's photo too
@@ -163,7 +209,7 @@ class MediaTest {
     fun theHistoryOfLinksAndArrows() = GlobalScope.promise {
         val db = database()
         val history = History(4, changed)
-        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", changed, userId = 4)
+        addMedia(db, 3, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", null, changed, userId = 4)
         val opa = person(db, 3).media.single().id
         linkMediaPerson(db, MediaPersonRequest(3, opa, 1), changed, userId = 4)
         setArrow(db, MediaArrowRequest(3, opa, 1, 0.5, 0.5), history)
@@ -201,7 +247,7 @@ class MediaTest {
     @Test
     fun portraits() = GlobalScope.promise {
         val db = database()
-        addMedia(db, 1, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", changed)
+        addMedia(db, 1, "aitona/ba7816bf8f01/opa.jpg", "jpg", "Opa", null, changed)
         val (wedding, opa) = person(db, 1).media
         assertFalse(wedding.portrait)
 

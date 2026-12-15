@@ -53,6 +53,8 @@ import org.barend.aitona.documents.PATH_DOCUMENTS_LINK
 import org.barend.aitona.documents.handleDocumentLink
 import org.barend.aitona.documents.handleDocuments
 import org.barend.aitona.documents.handleGetDocument
+import org.barend.aitona.info.PATH_TREE_INFO
+import org.barend.aitona.info.handleTreeInfo
 import org.barend.aitona.media.handleMissingMedia
 import org.barend.aitona.media.handleUploadMedia
 import org.barend.aitona.person.PATH_PERSON_EVENT
@@ -67,6 +69,12 @@ import org.barend.aitona.person.PATH_PERSON_NOTE
 import org.barend.aitona.person.handleAddMedia
 import org.barend.aitona.person.PATH_PERSON_RELATIVE
 import org.barend.aitona.person.handleAddRelative
+import org.barend.aitona.person.PATH_PERSON_RELATIVE_LINK
+import org.barend.aitona.person.PATH_PERSON_RELATIVE_UNLINK
+import org.barend.aitona.person.PATH_PERSON_CHILDREN_SORT
+import org.barend.aitona.person.handleLinkRelative
+import org.barend.aitona.person.handleUnlink
+import org.barend.aitona.person.handleSortChildren
 import org.barend.aitona.person.PATH_PERSON_DELETE
 import org.barend.aitona.person.handleDeleteIndividual
 import org.barend.aitona.person.handleChangeMedia
@@ -76,10 +84,24 @@ import org.barend.aitona.person.handleMediaPortrait
 import org.barend.aitona.person.handleMediaPerson
 import org.barend.aitona.person.PATH_PERSON_NOTE_DELETE
 import org.barend.aitona.person.PATH_SOURCES
+import org.barend.aitona.person.PATH_EVENT_TYPES
+import org.barend.aitona.person.handleEventTypes
 import org.barend.aitona.person.PATH_PERSON_CITATION
 import org.barend.aitona.person.PATH_PERSON_CITATION_DELETE
 import org.barend.aitona.person.PATH_PERSON_CITATION_MOVE
 import org.barend.aitona.person.handleSources
+import org.barend.aitona.person.PATH_SOURCE
+import org.barend.aitona.person.PATH_SOURCE_SAVE
+import org.barend.aitona.person.PATH_SOURCE_DELETE
+import org.barend.aitona.person.PATH_REPOSITORIES
+import org.barend.aitona.person.PATH_REPOSITORY_SAVE
+import org.barend.aitona.person.PATH_REPOSITORY_DELETE
+import org.barend.aitona.person.handleSource
+import org.barend.aitona.person.handleSaveSource
+import org.barend.aitona.person.handleDeleteSource
+import org.barend.aitona.person.handleRepositories
+import org.barend.aitona.person.handleSaveRepository
+import org.barend.aitona.person.handleDeleteRepository
 import org.barend.aitona.person.handleSaveCitation
 import org.barend.aitona.person.handleDeleteCitation
 import org.barend.aitona.person.handleMoveCitation
@@ -155,19 +177,30 @@ private suspend fun route(method: String, path: String, call: Call): Response = 
     "POST" -> when (path) {
         "/$PATH_IMPORT" -> handleImport(call)
         "/tree" -> handleTree(call)
+        "/$PATH_TREE_INFO" -> handleTreeInfo(call)
         "/person" -> handlePerson(call)
         "/$PATH_PERSON_NAMES" -> handleNames(call)
         "/$PATH_PERSON_EVENT" -> handleSaveEvent(call)
         "/$PATH_PERSON_EVENT_DELETE" -> handleDeleteEvent(call)
+        "/$PATH_EVENT_TYPES" -> handleEventTypes(call)
         "/$PATH_PERSON_NOTE" -> handleSaveNote(call)
         "/$PATH_PERSON_NOTE_DELETE" -> handleDeleteNote(call)
         "/$PATH_PERSON_NOTE_MOVE" -> handleMoveNote(call)
         "/$PATH_SOURCES" -> handleSources(call)
+        "/$PATH_SOURCE" -> handleSource(call)
+        "/$PATH_SOURCE_SAVE" -> handleSaveSource(call)
+        "/$PATH_SOURCE_DELETE" -> handleDeleteSource(call)
+        "/$PATH_REPOSITORIES" -> handleRepositories(call)
+        "/$PATH_REPOSITORY_SAVE" -> handleSaveRepository(call)
+        "/$PATH_REPOSITORY_DELETE" -> handleDeleteRepository(call)
         "/$PATH_PERSON_CITATION" -> handleSaveCitation(call)
         "/$PATH_PERSON_CITATION_DELETE" -> handleDeleteCitation(call)
         "/$PATH_PERSON_CITATION_MOVE" -> handleMoveCitation(call)
         "/$PATH_PERSON_MEDIA" -> handleAddMedia(call)
         "/$PATH_PERSON_RELATIVE" -> handleAddRelative(call)
+        "/$PATH_PERSON_RELATIVE_LINK" -> handleLinkRelative(call)
+        "/$PATH_PERSON_RELATIVE_UNLINK" -> handleUnlink(call)
+        "/$PATH_PERSON_CHILDREN_SORT" -> handleSortChildren(call)
         "/$PATH_PERSON_DELETE" -> handleDeleteIndividual(call)
         "/$PATH_PERSON_MEDIA_CHANGE" -> handleChangeMedia(call)
         "/$PATH_PERSON_MEDIA_DELETE" -> handleDeleteMedia(call)

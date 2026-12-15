@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 //   POST /person/names  with NamesRequest; the answer is the new PersonResponse.
 // The request holds all names, in their new order: the first is the main name. A name with an id
 // keeps its row (and its sources and notes); one without is added; one left out is removed.
-// The user references (REFN) go the same way, when the request holds them.
+// The user references (REFN) go the same way, when the request holds them; and the individual's
+// own record (sex, id, record numbers, restriction), when the request holds it.
 
 const val PATH_PERSON_NAMES = "person/names"
 
@@ -21,7 +22,53 @@ data class NamesRequest(
     val refns: List<RefnEdit>? = null,
     /** Of the individual: "-family" leaves them out of the family chart (see UseIn.kt); null leaves it as it is, empty clears it */
     val useIn: String? = null,
+    /** The individual's own fields; null leaves them as they are */
+    val record: IndividualRecordEdit? = null,
 )
+
+/**
+ * The fields of the individual's record (GEDCOM INDI) as the editor gives them; an empty one is
+ * cleared. [xrefId] without the @ signs is fine: [normalizedXref] adds them.
+ */
+@Serializable
+data class IndividualRecordEdit(
+    /** "M", "F" or "U" */
+    val sex: String = "U",
+    /** The GEDCOM cross reference, such as "@I12@"; empty: the export makes one */
+    val xrefId: String = "",
+    /** GEDCOM RIN: the record id of the program that made it */
+    val rin: String = "",
+    /** GEDCOM RFN: the permanent record file number */
+    val rfn: String = "",
+    /** GEDCOM AFN: the Ancestral File number */
+    val afn: String = "",
+    /** GEDCOM RESN: one of [RESTRICTIONS], or empty */
+    val resn: String = "",
+)
+
+/** The restriction notices of GEDCOM 5.5.1 (RESN) */
+val RESTRICTIONS: List<String> = listOf("confidential", "locked", "privacy")
+
+/** The longest id between the @ signs */
+const val MAX_XREF_LENGTH = 20
+
+/** "I12", "@I12@" and " @I12@ " are all "@I12@"; empty stays empty */
+fun normalizedXref(text: String): String = text.trim().trim('@').trim().let { if (it.isEmpty()) "" else "@$it@" }
+
+private val XREF = Regex("@[A-Za-z0-9][A-Za-z0-9_]{0,${MAX_XREF_LENGTH - 1}}@")
+
+/** What is wrong with the record's fields; null when they can be saved */
+fun recordProblem(record: IndividualRecordEdit): EditProblem? {
+    val xref = normalizedXref(record.xrefId)
+    return when {
+        record.sex !in listOf("M", "F", "U") -> EditProblem.SEX_INVALID
+        xref.isNotEmpty() && !XREF.matches(xref) -> EditProblem.XREF_INVALID
+        listOf(record.rin, record.rfn, record.afn).any { field -> field.trim().let { it.length > MAX_REFN_LENGTH || it.any { c -> c < ' ' } } } ->
+            EditProblem.RECORD_NUMBER_INVALID
+        record.resn.trim().isNotEmpty() && record.resn.trim() !in RESTRICTIONS -> EditProblem.RESTRICTION_INVALID
+        else -> null
+    }
+}
 
 /** One user reference (GEDCOM REFN with its TYPE) as the editor gives it; [id] null for a new one */
 @Serializable
@@ -48,6 +95,8 @@ data class NameEdit(
     val type: String = "",
     /** The charts (and later more) that show this name instead of the main name: "fan, family" (see UseIn.kt); null leaves it as it is, empty clears it */
     val useIn: String? = null,
+    /** Known to be wrong (kept, not used for the tree and the charts); null leaves it as it is */
+    val wrong: Boolean? = null,
 )
 
 /** The name types of GEDCOM 5.5.1 (NAME.TYPE); any other value is allowed too */
@@ -123,6 +172,7 @@ fun refnsProblem(refns: List<RefnEdit>): EditProblem? {
     return null
 }
 
-/** What is wrong with a request: its names first, then its user references */
+/** What is wrong with a request: its names first, then its user references, then the record */
 fun NamesRequest.problem(): EditProblem? =
     namesProblem(names) ?: refns?.let(::refnsProblem) ?: EditProblem.USE_IN_INVALID.takeIf { !isValidUseIn(parseUseIn(useIn)) }
+        ?: record?.let(::recordProblem)

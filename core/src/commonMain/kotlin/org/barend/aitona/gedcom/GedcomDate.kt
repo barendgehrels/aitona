@@ -1,4 +1,4 @@
-package org.barend.aitona.importer
+package org.barend.aitona.gedcom
 
 /*
  * GEDCOM date and age handling, ported from ga_date.pas.
@@ -51,7 +51,7 @@ object AgeCode {
 
 data class GedcomAge(val code: Int = AgeCode.NONE, val year: Int = 0, val month: Int = 0, val day: Int = 0)
 
-private val GEDCOM_MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+internal val GEDCOM_MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 private val GEDCOM_MONTHS_FRENCH =
     listOf("VEND", "BRUM", "FRIM", "NIVO", "PLUV", "VENT", "GERM", "FLOR", "PRAI", "MESS", "THER", "FRUC", "COMP")
 private val GEDCOM_MONTHS_HEBREW =
@@ -61,9 +61,9 @@ private val MONTHS_FULL = listOf(
     "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
 )
 
-internal fun isLeapYear(year: Int) = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+fun isLeapYear(year: Int) = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
-internal fun daysInMonth(month: Int, year: Int): Int = when (month) {
+fun daysInMonth(month: Int, year: Int): Int = when (month) {
     2 -> if (isLeapYear(year)) 29 else 28
     1, 3, 5, 7, 8, 10, 12 -> 31
     else -> 30
@@ -306,7 +306,7 @@ fun codeToSortDate(code: String): String = when (code) {
 }
 
 /** Adds years, months and days, like Delphi's IncYear/IncMonth/IncDay. */
-internal fun addToDate(date: SimpleDate, years: Int, months: Int, days: Int): SimpleDate {
+fun addToDate(date: SimpleDate, years: Int, months: Int, days: Int): SimpleDate {
     var y = date.year
     var m = maxOf(1, date.month)
     var d = maxOf(1, date.day)
@@ -327,7 +327,7 @@ internal fun addToDate(date: SimpleDate, years: Int, months: Int, days: Int): Si
 }
 
 // Civil date <-> day number (proleptic Gregorian), H. Hinnant's algorithm
-private fun toEpochDay(y0: Int, m: Int, d: Int): Long {
+internal fun toEpochDay(y0: Int, m: Int, d: Int): Long {
     val y = if (m <= 2) y0 - 1 else y0
     val era = (if (y >= 0) y else y - 399) / 400
     val yoe = y - era * 400
@@ -336,7 +336,7 @@ private fun toEpochDay(y0: Int, m: Int, d: Int): Long {
     return era.toLong() * 146097 + doe - 719468
 }
 
-private fun fromEpochDay(z0: Long): Triple<Int, Int, Int> {
+internal fun fromEpochDay(z0: Long): Triple<Int, Int, Int> {
     val z = z0 + 719468
     val era = (if (z >= 0) z else z - 146096) / 146097
     val doe = (z - era * 146097).toInt()

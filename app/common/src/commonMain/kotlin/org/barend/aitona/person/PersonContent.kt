@@ -7,14 +7,20 @@ import org.barend.aitona.resources.move_down
 import org.barend.aitona.resources.move_up
 import androidx.compose.material3.IconButton
 import org.barend.aitona.resources.Res
-import org.barend.aitona.resources.button_delete
 import org.barend.aitona.resources.button_edit
 import org.barend.aitona.resources.button_open
-import org.barend.aitona.resources.button_open_original
 import org.barend.aitona.resources.name_label
 import org.barend.aitona.resources.relative_menu
+import org.barend.aitona.resources.link_menu
+import org.barend.aitona.resources.unlink_from_parents
+import org.barend.aitona.resources.unlink_from_family
+import org.barend.aitona.resources.sort_children
+import androidx.compose.material3.HorizontalDivider
 import org.barend.aitona.resources.person_edit_names
 import org.barend.aitona.resources.person_events
+import org.barend.aitona.resources.marked_wrong
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextDecoration
 import org.barend.aitona.resources.person_add_event
 import org.barend.aitona.resources.person_no_events
 import org.barend.aitona.resources.person_media_tab
@@ -31,6 +37,7 @@ import org.barend.aitona.resources.person_parents
 import org.barend.aitona.resources.person_spouses
 import org.barend.aitona.resources.person_children
 import org.barend.aitona.resources.person_select
+import org.barend.aitona.resources.media_no_preview
 import org.barend.aitona.resources.media_not_uploaded
 import org.barend.aitona.resources.media_file
 import org.barend.aitona.foundation.text
@@ -94,7 +101,9 @@ import org.barend.aitona.tree.Relations
  * Names and ids. Until the details are there: the name from the tree. With [onEditNames] (the
  * Studio, a user with EDIT) a button to edit the names, once the details are there; with
  * [onAddRelative] a menu to add a new father, mother, spouse, child, or brother or sister; with
- * [onDelete] a button to delete the individual (after a confirmation).
+ * [onDelete] a button to delete the individual (after a confirmation); with [onLinkAction] a menu
+ * to link someone in the tree as a relative, to unlink the individual from a family, and to sort
+ * the children of a family by birth.
  */
 @Composable
 fun PersonHeader(
@@ -107,6 +116,7 @@ fun PersonHeader(
     onDelete: (() -> Unit)? = null,
     images: Map<String, ImageBitmap> = emptyMap(),
     onAction: ((TreeAction) -> Unit)? = null,
+    onLinkAction: ((TreeAction) -> Unit)? = null,
 ) {
     Row(modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val portrait = person?.let(::portraitOf)
@@ -120,7 +130,7 @@ fun PersonHeader(
                 if (bitmap != null) PortraitImage(bitmap, portrait.crop, Modifier.fillMaxSize())
             }
         }
-        PersonHeaderText(relations, person, isLoading, onEditNames, onAddRelative, onDelete, Modifier.weight(1f))
+        PersonHeaderText(relations, person, isLoading, onEditNames, onAddRelative, onDelete, onLinkAction, Modifier.weight(1f))
     }
 }
 
@@ -135,36 +145,52 @@ private fun PersonHeaderText(
     onEditNames: (() -> Unit)?,
     onAddRelative: ((RelativeKind) -> Unit)?,
     onDelete: (() -> Unit)?,
+    onLinkAction: ((TreeAction) -> Unit)?,
     modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val names = person?.names.orEmpty()
+        // Wrong names: marked in the Studio, left out in the Viewer (unless there is no other)
+        val names = person?.names.orEmpty().let { all -> if (onEditNames != null) all else all.filter { !it.wrong }.ifEmpty { all } }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 names.firstOrNull()?.let(::fullName) ?: relations.individual.text,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall.wrongIf(names.firstOrNull()?.wrong == true),
                 modifier = Modifier.weight(1f),
             )
-            if (onEditNames != null && person != null) TextButton(onClick = onEditNames) { Text(stringResource(Res.string.person_edit_names)) }
+            if (onEditNames != null && person != null) {
+                IconButton(onClick = onEditNames) { Icon(AppIcons.Edit, contentDescription = stringResource(Res.string.person_edit_names)) }
+            }
             if (onAddRelative != null && person != null) AddRelativeMenu(relations, onAddRelative)
+            if (onLinkAction != null && person != null) LinkMenu(relations, onLinkAction)
             if (onDelete != null && person != null) {
-                TextButton(onClick = onDelete) {
-                    Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-                    Text(stringResource(Res.string.button_delete), Modifier.padding(start = 4.dp), color = MaterialTheme.colorScheme.error)
-                }
+                DeleteButton(onDelete)
             }
         }
         names.firstOrNull()?.type?.takeIf { it.isNotBlank() }?.let {
             Text(nameTypeLabel(it).text(), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
+        names.firstOrNull()?.let { NameNotes(it) }
         for (name in names.drop(1)) {
             val type = name.type?.takeIf { it.isNotBlank() }?.let { " (${nameTypeLabel(it).text()})" }.orEmpty()
-            Text(stringResource(Res.string.name_label, nameLabel(name).text(), fullName(name)) + type, style = MaterialTheme.typography.bodyMedium)
+            val wrong = if (name.wrong) " · " + stringResource(Res.string.marked_wrong) else ""
+            Text(
+                stringResource(Res.string.name_label, nameLabel(name).text(), fullName(name)) + type + wrong,
+                style = MaterialTheme.typography.bodyMedium.wrongIf(name.wrong),
+            )
+            NameNotes(name)
         }
         when {
             person != null -> Text(idLine(person), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             isLoading -> CircularProgressIndicator(Modifier.padding(top = 4.dp).width(20.dp), strokeWidth = 2.dp)
         }
+    }
+}
+
+/** The notes of a name, in gray, as those of an event */
+@Composable
+private fun NameNotes(name: PersonName) {
+    for (note in name.notes) {
+        note.text?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
     }
 }
 
@@ -195,6 +221,48 @@ private fun AddRelativeMenu(relations: Relations, onAddRelative: (RelativeKind) 
 }
 
 /**
+ * "Link ▾": someone in the tree as a relative; the individual out of one of their families; the
+ * children of a family by birth
+ */
+@Composable
+private fun LinkMenu(relations: Relations, onAction: (TreeAction) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun act(action: TreeAction) {
+        open = false
+        onAction(action)
+    }
+    Box {
+        TextButton(onClick = { open = true }) { Text(stringResource(Res.string.link_menu)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (kind in RelativeKind.entries) {
+                DropdownMenuItem(text = { Text(stringResource(relativeLabel(kind))) }, onClick = { act(TreeAction.LinkRelative(kind)) })
+            }
+            if (relations.childFamilies.isNotEmpty() || relations.families.isNotEmpty()) HorizontalDivider()
+            for ((family, parents) in relations.childFamilies) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.unlink_from_parents, parents.joinToString(", ").ifEmpty { "-" })) },
+                    onClick = { act(TreeAction.Unlink(family)) },
+                )
+            }
+            for (family in relations.families) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.unlink_from_family, ownerText(family, relations))) },
+                    onClick = { act(TreeAction.Unlink(family)) },
+                )
+            }
+            val sortable = relations.families.filter { relations.childrenOfFamily[it].orEmpty().size > 1 }
+            if (sortable.isNotEmpty()) HorizontalDivider()
+            for (family in sortable) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.sort_children, ownerText(family, relations))) },
+                    onClick = { act(TreeAction.SortChildren(family)) },
+                )
+            }
+        }
+    }
+}
+
+/**
  * The events, by date: own ones, and those of the families (such as the marriage, with the
  * partner). With [onEditEvent] and [onAddEvent] (the Studio, a user with EDIT): a click on an
  * event edits it, and a button adds one.
@@ -218,16 +286,21 @@ fun PersonEvents(
                 }
             }
         }
-        val events = person?.events.orEmpty()
+        // Wrong events: marked in the Studio, left out in the Viewer
+        val events = person?.events.orEmpty().let { all -> if (onEditEvent != null) all else all.filter { !it.wrong } }
         if (person != null && events.isEmpty()) Empty(stringResource(Res.string.person_no_events))
         for (event in events) {
             val partner = event.family?.let { relations.partnerOfFamily[it]?.text }
+            val partners = event.family?.let { relations.familyPartners[it] }
             Row(if (onEditEvent != null) Modifier.fillMaxWidth().clickable { onEditEvent(event.id) } else Modifier) {
-                Text(eventTitle(event).text(), style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(140.dp))
+                Column(Modifier.width(140.dp)) {
+                    Text(eventTitle(event).text(), style = MaterialTheme.typography.titleSmall.wrongIf(event.wrong))
+                    if (event.wrong) Text(stringResource(Res.string.marked_wrong), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 Column {
                     val whenAndWhere = eventWhenAndWhere(event)
                     if (whenAndWhere.isNotEmpty()) Text(whenAndWhere, style = MaterialTheme.typography.bodyMedium)
-                    for (line in eventDetails(event, partner)) {
+                    for (line in eventDetails(event, partner, partners)) {
                         Text(line.text(), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                     }
                 }
@@ -235,6 +308,9 @@ fun PersonEvents(
         }
     }
 }
+
+/** Struck through when [wrong] */
+private fun TextStyle.wrongIf(wrong: Boolean): TextStyle = if (wrong) copy(textDecoration = TextDecoration.LineThrough) else this
 
 private const val MEDIA_TAB = 0
 private const val NOTES_TAB = 1
@@ -255,6 +331,8 @@ fun PersonNotesAndMedia(
     /** The thumbnails of the media grid, by sha256 */
     thumbnails: Map<String, ImageBitmap>,
     onAction: (TreeAction) -> Unit,
+    /** The files whose display copy could not be loaded */
+    failedMedia: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     onEditNote: ((NoteItem) -> Unit)? = null,
@@ -268,7 +346,7 @@ fun PersonNotesAndMedia(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(MEDIA_TAB) }
     val notes = person?.let(::allNotes).orEmpty()
-    val media = person?.media.orEmpty()
+    val media = person?.media.orEmpty().sortedForGallery()
     val citations = person?.let(::allCitations).orEmpty()
     Column(modifier.fillMaxWidth()) {
         PrimaryTabRow(selectedTabIndex = tab) {
@@ -351,7 +429,7 @@ fun PersonNotesAndMedia(
                     }
                 }
                 if (person != null && media.isEmpty()) Empty(stringResource(Res.string.person_no_media))
-                MediaGrid(media, thumbnails, onAction, onEditMedia)
+                MediaGrid(media, thumbnails, failedMedia, onAction, onEditMedia)
             }
         }
     }
@@ -406,6 +484,7 @@ private val THUMBNAIL_HEIGHT = 140.dp
 private fun MediaGrid(
     media: List<PersonMedia>,
     thumbnails: Map<String, ImageBitmap>,
+    failedMedia: Set<String>,
     onAction: (TreeAction) -> Unit,
     onEditMedia: ((Int) -> Unit)?,
 ) {
@@ -421,6 +500,7 @@ private fun MediaGrid(
                 ) {
                     when {
                         sha256 == null -> Empty(stringResource(Res.string.media_not_uploaded))
+                        sha256 in failedMedia -> Empty(stringResource(Res.string.media_no_preview))
                         item.display -> {
                             val bitmap = thumbnails[sha256]
                             // Again when it was dropped from the cache while still shown
@@ -435,16 +515,22 @@ private fun MediaGrid(
                     }
                 }
                 Text(mediaTitle(item), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                item.date?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+                for (note in item.notes) {
+                    note.text?.takeIf { it.isNotBlank() }?.let { Text(shortenNote(it), style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+                }
+                // An image with a preview is opened, edited and given notes in its viewer
+                val inViewer = sha256 != null && item.display
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (sha256 != null) {
+                    if (sha256 != null && !inViewer) {
                         Text(
-                            stringResource(if (item.display) Res.string.button_open_original else Res.string.button_open),
+                            stringResource(Res.string.button_open),
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.clickable { onAction(TreeAction.OpenMedia(sha256)) }.padding(vertical = 2.dp),
                         )
                     }
-                    if (onEditMedia != null) {
+                    if (onEditMedia != null && !inViewer) {
                         Text(
                             stringResource(Res.string.button_edit),
                             color = MaterialTheme.colorScheme.primary,
@@ -458,7 +544,14 @@ private fun MediaGrid(
     }
 }
 
-private fun mediaTitle(item: PersonMedia): String =
+/** The longest note text shown in the media grid; a longer text is cut here and gets "..." */
+private const val MAX_GRID_NOTE_LENGTH = 80
+
+/** A note for the media grid: at most [MAX_GRID_NOTE_LENGTH] characters, then "..." when it is longer */
+internal fun shortenNote(text: String): String =
+    if (text.length > MAX_GRID_NOTE_LENGTH) text.take(MAX_GRID_NOTE_LENGTH) + "..." else text
+
+internal fun mediaTitle(item: PersonMedia): String =
     item.title?.takeIf { it.isNotBlank() } ?: item.file?.substringAfterLast('/')?.substringAfterLast('\\') ?: "?"
 
 /** "PDF", "DOCX": what a document is, by its extension */

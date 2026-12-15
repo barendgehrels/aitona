@@ -1,4 +1,4 @@
-package org.barend.aitona.importer
+package org.barend.aitona.gedcom
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

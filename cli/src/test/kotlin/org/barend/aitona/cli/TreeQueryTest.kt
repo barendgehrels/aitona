@@ -51,11 +51,29 @@ class TreeQueryTest {
         assertEquals(1, f1.husband)
         assertEquals(2, f1.wife)
         assertEquals(listOf(TreeChild(3)), f1.children)
-        assertEquals("Dec 1859", f1.married?.date)
-        assertNull(tree.families[1].married)
+        assertEquals(listOf("Dec 1859"), f1.marriages.map { it.date })
+        assertTrue(tree.families[1].marriages.isEmpty())
         // F2: Robert with Joe adopted, and no wife
         assertNull(f2.wife)
         assertEquals(listOf(TreeChild(3, adopted = true)), f2.children)
+    }
+
+    @Test
+    fun wrongDataIsNotInTheTree() {
+        // Robert's first name, birth and the marriage of F1 wrong; a later birth instead
+        val tree = tree(
+            "../data/sample/555SAMPLE.GED",
+            "UPDATE gc_NAME SET is_wrong = 1 WHERE indi_id = 1",
+            "INSERT INTO gc_NAME (indi_id, code, seq, gcName, gcSURN, searchname) VALUES (1, 'NAME', 9, 'Bob /Williams/', 'Williams', 'Bob Williams')",
+            "UPDATE gc_EVEN SET is_wrong = 1 WHERE code IN ('BIRT', 'MARR')",
+            "INSERT INTO gc_EVEN (code, gcDate, sort_date) VALUES ('BIRT', '1823', '18230000e')",
+            "INSERT INTO link_indi_even (indi_id, even_id) VALUES (1, (SELECT max(id) FROM gc_EVEN))",
+        )
+        val robert = tree.individuals[0]
+        assertEquals("Bob Williams", robert.name)
+        assertEquals("1823", robert.birth?.date)
+        assertNull(tree.individuals[1].birth)
+        assertTrue(tree.families[0].marriages.isEmpty())
     }
 
     @Test
@@ -68,6 +86,61 @@ class TreeQueryTest {
         val ids = tree.individuals.map { it.id }.toSet()
         val referred = tree.families.flatMap { f -> listOfNotNull(f.husband, f.wife) + f.children.map { it.id } }
         assertTrue(referred.isNotEmpty() && referred.all { it in ids })
+    }
+
+    @Test
+    fun aCoupleOfOneSexAndOtherNames() {
+        val gedcom = File(Files.createTempDirectory("same").toFile(), "same.ged")
+        gedcom.writeText(
+            """
+            0 @I1@ INDI
+            1 NAME John /Johnson/
+            1 NAME Johnny /Johnson/
+            1 SEX M
+            0 @I2@ INDI
+            1 NAME Peter /Smith/
+            1 SEX M
+            0 @F1@ FAM
+            1 HUSB @I1@
+            1 HUSB @I2@
+            1 MARR
+            2 DATE 5 MAY 2015
+            0 TRLR
+            """.trimIndent(),
+        )
+        val tree = tree(gedcom.path)
+        assertEquals(1, tree.families[0].husband)
+        assertEquals(2, tree.families[0].wife)
+        assertEquals(listOf("5 MAY 2015"), tree.families[0].marriages.map { it.date })
+        assertEquals(listOf("Johnny Johnson"), tree.individuals[0].aliases)
+    }
+
+    @Test
+    fun everyMarriageAndDivorceOfAFamily() {
+        val gedcom = File(Files.createTempDirectory("events").toFile(), "events.ged")
+        gedcom.writeText(
+            """
+            0 @I1@ INDI
+            1 NAME Ann /Green/
+            1 SEX F
+            0 @I2@ INDI
+            1 NAME Mary /Brown/
+            1 SEX F
+            0 @F1@ FAM
+            1 WIFE @I1@
+            1 WIFE @I2@
+            1 MARR
+            2 DATE 1 JAN 1925
+            1 DIV
+            2 DATE 2 FEB 1928
+            1 MARR
+            2 DATE 5 MAY 1930
+            0 TRLR
+            """.trimIndent(),
+        )
+        val family = tree(gedcom.path).families.single()
+        assertEquals(listOf("1 JAN 1925", "5 MAY 1930"), family.marriages.map { it.date })
+        assertEquals(listOf("2 FEB 1928"), family.divorces.map { it.date })
     }
 
     @Test

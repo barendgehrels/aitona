@@ -47,6 +47,7 @@ object SqlExport {
         Migration("0005_edit_history.sql", 5, createdBy(5)),
         Migration("0006_login_failures.sql", 6, createdBy(6)),
         Migration("0007_login_failures_per_network.sql", 7, createdBy(7)),
+        Migration("0008_wrong_data.sql", 8, createdBy(8)),
     )
 
     private fun createdBy(migration: Int) = (Schema.tables + Schema.programTables).filter { it.since == migration }

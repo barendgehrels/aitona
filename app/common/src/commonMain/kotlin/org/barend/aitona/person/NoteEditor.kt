@@ -1,13 +1,14 @@
 package org.barend.aitona.person
 
 import org.barend.aitona.resources.Res
+import org.barend.aitona.foundation.AppIcons
 import org.barend.aitona.foundation.text
 import org.barend.aitona.resources.button_cancel
 import org.barend.aitona.resources.button_save
-import org.barend.aitona.resources.button_delete
 import org.barend.aitona.resources.label_for
 import org.barend.aitona.resources.name_label
 import org.barend.aitona.resources.note_new
+import org.barend.aitona.resources.note_target_image
 import org.barend.aitona.resources.note_title
 import org.barend.aitona.resources.note_shared
 import org.barend.aitona.resources.note_remove_shared_confirm
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +43,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.barend.aitona.tree.Relations
+
+/** What an editor needs to offer notes: how many notes [target] has, and a new one for it */
+class NoteAccess(val count: (NoteTarget) -> Int, val add: (NoteTarget) -> Unit)
+
+/** The icon that adds a note to [target] (not stored yet: [target] null), with the number of notes it has */
+@Composable
+internal fun NoteButton(access: NoteAccess, target: NoteTarget?, enabled: Boolean) {
+    val count = target?.let(access.count) ?: 0
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { target?.let(access.add) }, enabled = enabled && target != null) {
+            Icon(AppIcons.Note, contentDescription = stringResource(Res.string.note_new))
+        }
+        if (count > 0) Text("$count", style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 /** One note: its text, for the individual or one of their families, names or events; saved or deleted on its own */
 @Composable
@@ -92,7 +110,7 @@ fun NoteEditor(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!draft.isNew) {
-                        OutlinedButton(onClick = onDelete, enabled = enabled) { Text(stringResource(Res.string.button_delete)) }
+                        DeleteButton(onDelete, enabled)
                     }
                     if (isSaving) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.weight(1f))
@@ -114,6 +132,10 @@ internal fun noteTargetText(target: NoteTarget, relations: Relations, person: Pe
     target.event?.let { id ->
         val event = person?.events?.firstOrNull { it.id == id } ?: return "?"
         return listOf(eventTitle(event).text(), eventWhenAndWhere(event)).filter { it.isNotEmpty() }.joinToString(", ")
+    }
+    target.media?.let { id ->
+        val media = person?.media?.firstOrNull { it.id == id } ?: return "?"
+        return stringResource(Res.string.note_target_image, mediaTitle(media))
     }
     return ownerText(target.family, relations)
 }

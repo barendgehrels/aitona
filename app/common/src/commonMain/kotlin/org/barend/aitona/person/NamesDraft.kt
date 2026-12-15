@@ -20,10 +20,17 @@ data class DraftName(
     val useIn: List<String> = emptyList(),
     /** As stored */
     val storedUseIn: List<String> = emptyList(),
+    /** Known to be wrong: kept, but not used for the tree and the charts */
+    val wrong: Boolean = false,
+    /** As stored */
+    val storedWrong: Boolean = false,
 ) {
     /** The use only when it changed (empty clears it); else the service leaves it */
     val edit: NameEdit
-        get() = NameEdit(id, given, surname, suffix, type, useIn = formatUseIn(useIn).orEmpty().takeIf { useIn.toSet() != storedUseIn.toSet() })
+        get() = NameEdit(
+            id, given, surname, suffix, type, useIn = formatUseIn(useIn).orEmpty().takeIf { useIn.toSet() != storedUseIn.toSet() },
+            wrong = wrong.takeIf { it != storedWrong },
+        )
 }
 
 /** One user reference (REFN) in the editor; [key] identifies the row, [id] is the stored reference, null for a new one */
@@ -48,6 +55,9 @@ data class NamesDraft(
     /** Where the individual is used, or left out ("-family"); words not known here are kept */
     val useIn: List<String> = emptyList(),
     private val originalUseIn: List<String> = emptyList(),
+    /** The individual's own fields: sex, id, record numbers, restriction */
+    val record: IndividualRecordEdit = IndividualRecordEdit(),
+    private val originalRecord: IndividualRecordEdit = IndividualRecordEdit(),
 ) {
     val edits: List<NameEdit> get() = names.map { it.edit }
 
@@ -60,7 +70,12 @@ data class NamesDraft(
 
     private val isUseInChanged: Boolean get() = useIn.toSet() != originalUseIn.toSet()
 
-    val isChanged: Boolean get() = edits.map { it.normalized() } != original.map { it.normalized() } || areRefnsChanged || isUseInChanged
+    private val isRecordChanged: Boolean get() = record.normalized() != originalRecord.normalized()
+
+    val isChanged: Boolean get() = edits.map { it.normalized() } != original.map { it.normalized() } || areRefnsChanged || isUseInChanged ||
+        isRecordChanged
+
+    fun changeRecord(change: (IndividualRecordEdit) -> IndividualRecordEdit) = copy(record = change(record))
 
     /** The name [key] is the one [output] shows, or not: a chart shows one name, so the check moves from another */
     fun check(key: Int, output: String, checked: Boolean) = copy(
@@ -95,6 +110,9 @@ data class NamesDraft(
         },
     )
 
+    /** The name with [key] marked as wrong, or not */
+    fun markWrong(key: Int, wrong: Boolean) = copy(names = names.map { if (it.key == key) it.copy(wrong = wrong) else it })
+
     /** A new, empty name at the end */
     fun add() = copy(names = names + DraftName(nextKey, id = null), nextKey = nextKey + 1)
 
@@ -117,6 +135,7 @@ data class NamesDraft(
     fun request() = NamesRequest(
         individual, edits, refnEdits.takeIf { areRefnsChanged },
         useIn = useIn.takeIf { isUseInChanged }?.let { formatUseIn(it).orEmpty() },
+        record = record.takeIf { isRecordChanged },
     )
 
     companion object {
@@ -127,16 +146,22 @@ data class NamesDraft(
                     ?: NameParts(name.given.orEmpty(), name.surname.orEmpty(), name.suffix.orEmpty())
                 DraftName(
                     index, name.id, parts.given, parts.surname, parts.suffix, name.citations, name.type.orEmpty(),
-                    parseUseIn(name.useIn), parseUseIn(name.useIn),
+                    parseUseIn(name.useIn), parseUseIn(name.useIn), name.wrong, name.wrong,
                 )
             }
             val refns = person.refns.mapIndexedNotNull { index, refn ->
                 refn.id?.let { DraftRefn(names.size + index, it, refn.value.orEmpty(), refn.type.orEmpty()) }
             }
+            val record = IndividualRecordEdit(
+                sex = person.sex?.takeIf { it == "M" || it == "F" } ?: "U",
+                xrefId = person.xrefId.orEmpty(), rin = person.rin.orEmpty(), rfn = person.rfn.orEmpty(),
+                afn = person.afn.orEmpty(), resn = person.resn.orEmpty(),
+            )
             return NamesDraft(
                 person.id, names, names.map { it.edit }, names.size + person.refns.size,
                 refns = refns, originalRefns = refns.map { it.edit },
                 useIn = parseUseIn(person.useIn), originalUseIn = parseUseIn(person.useIn),
+                record = record, originalRecord = record,
             )
         }
     }
@@ -146,3 +171,7 @@ private fun RefnEdit.normalized() = copy(value = value.trim(), type = type.trim(
 
 private fun NameEdit.normalized() =
     copy(given = given.trim(), surname = surname.trim(), suffix = suffix.trim(), type = type.trim())
+
+private fun IndividualRecordEdit.normalized() = IndividualRecordEdit(
+    sex, normalizedXref(xrefId), rin.trim(), rfn.trim(), afn.trim(), resn.trim(),
+)

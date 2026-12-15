@@ -45,7 +45,7 @@ class FamilyLayoutTest {
                 person(9, "Ken Smith", 1945, sex = "M", portrait = portrait), person(10, "Bob Smith", 1935, sex = "M"),
             ),
             listOf(
-                TreeFamily(20, husband = 1, wife = 2, children = listOf(TreeChild(7), TreeChild(4), TreeChild(8)), married = TreeEvent("12 MAY 1922")),
+                TreeFamily(20, husband = 1, wife = 2, children = listOf(TreeChild(7), TreeChild(4), TreeChild(8)), marriages = listOf(TreeEvent("12 MAY 1922"))),
                 TreeFamily(21, husband = 1, wife = 3, children = listOf(TreeChild(9))),
                 TreeFamily(22, husband = 1, children = listOf(TreeChild(10))),
                 TreeFamily(23, husband = 4, wife = 5, children = listOf(TreeChild(6))),
@@ -202,5 +202,31 @@ class FamilyLayoutTest {
     @Test
     fun unknownIndividual() {
         assertNull(familyLayout(genealogy, 99, width))
+    }
+
+    @Test
+    fun aSecondMarriageAndADivorceAreShown() {
+        // Ann and Mary (two women) married in 1925, divorced in 1928, and married again in 1930
+        val women = Genealogy(
+            TreeResponse(
+                listOf(person(1, "Ann Green", 1900, sex = "F"), person(2, "Mary Brown", 1902, sex = "F")),
+                listOf(
+                    TreeFamily(
+                        30, husband = 1, wife = 2,
+                        marriages = listOf(TreeEvent("1 JAN 1925"), TreeEvent("5 MAY 1930")),
+                        divorces = listOf(TreeEvent("2 FEB 1928")),
+                    ),
+                ),
+            ),
+        )
+        val layout = familyLayout(women, 1, width)!!
+        // More than two events: the second line holds the rest
+        assertEquals(listOf("⚭ 1 JAN 1925", "⚭ 5 MAY 1930 ÷ 2 FEB 1928"), layout.cards.first().slots[1].lines.takeLast(2).map { it.text })
+    }
+
+    @Test
+    fun aDivorceWithoutADateIsASymbol() {
+        assertEquals(listOf("÷"), familyEventTexts(TreeFamily(1, divorces = listOf(TreeEvent(null)))))
+        assertEquals(emptyList(), familyEventTexts(null))
     }
 }

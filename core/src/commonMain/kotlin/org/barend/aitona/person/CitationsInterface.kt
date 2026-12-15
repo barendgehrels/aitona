@@ -9,8 +9,8 @@ import kotlinx.serialization.Serializable
 //   POST /person/citation/move    with MoveCitationRequest: one place up or down
 // The answer of the last three is the individual's new PersonResponse. A citation belongs to the
 // individual, to one of their names, to one of their (or their families') events, or to one of
-// the notes they see: the request says which (name, event, note; none for the individual). New
-// sources come with a GEDCOM import.
+// the notes they see: the request says which (name, event, note; none for the individual). The
+// sources themselves are edited apart (SourcesInterface.kt).
 
 const val PATH_SOURCES = "sources"
 const val PATH_PERSON_CITATION = "person/citation"
@@ -38,6 +38,10 @@ data class PersonCitation(
     val quality: String? = null,
     /** Text from the source */
     val text: String? = null,
+    /** GEDCOM EVEN: the type of event the source records about this ("BIRT") */
+    val eventType: String? = null,
+    /** GEDCOM ROLE: the individual's role in that event ("WITN") */
+    val role: String? = null,
 )
 
 @Serializable
@@ -69,6 +73,10 @@ data class CitationEdit(
     val event: Int? = null,
     /** … or one of their notes */
     val note: Int? = null,
+    /** GEDCOM EVEN: the type of event cited ("BIRT"); may be empty */
+    val eventType: String = "",
+    /** GEDCOM ROLE: the role in that event ("WITN"); may be empty */
+    val role: String = "",
 )
 
 @Serializable
@@ -98,6 +106,8 @@ fun citationProblem(citation: CitationEdit): EditProblem? {
         citation.id == null && citation.source <= 0 -> EditProblem.CITATION_NO_SOURCE
         page.length > MAX_CITATION_PAGE_LENGTH || page.any { it < ' ' } -> EditProblem.CITATION_PAGE_INVALID
         citation.quality.isNotEmpty() && citation.quality !in CITATION_QUALITIES -> EditProblem.CITATION_QUALITY_INVALID
+        listOf(citation.eventType, citation.role).any { field -> field.trim().let { it.length > MAX_SOURCE_LINE_LENGTH || it.any { c -> c < ' ' } } } ->
+            EditProblem.CITATION_FIELD_INVALID
         else -> null
     }
 }

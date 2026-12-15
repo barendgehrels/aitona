@@ -11,6 +11,9 @@ external interface R2Bucket {
 
     /** Null when there is no such object */
     fun get(key: String): Promise<R2ObjectBody?>
+
+    /** The object without its body; null when there is no such object */
+    fun head(key: String): Promise<R2Object?>
 }
 
 external interface R2Object {

@@ -13,7 +13,6 @@ import org.barend.aitona.resources.label_death_date
 import org.barend.aitona.resources.label_death_place
 import org.barend.aitona.resources.family_new_without_partner
 import org.barend.aitona.resources.family_new
-import org.barend.aitona.resources.help_date_title
 import org.barend.aitona.foundation.text
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -128,12 +127,4 @@ private fun familyText(kind: RelativeKind, family: Int?, relations: Relations): 
 @Composable
 private fun Field(label: String, value: String, enabled: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true, enabled = enabled, modifier = modifier)
-}
-
-@Composable
-private fun DateField(label: String, value: String, enabled: Boolean, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value, onChange, label = { Text(label) }, singleLine = true, enabled = enabled, modifier = modifier,
-        trailingIcon = { Help(stringResource(Res.string.help_date_title), DATE_HELP) },
-    )
 }

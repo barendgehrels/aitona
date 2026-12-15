@@ -109,3 +109,53 @@ data class DeleteIndividualResponse(
     /** Their other families, as the tree index has them without the individual */
     val keptFamilies: List<TreeFamily> = emptyList(),
 )
+
+// Linking someone who is in the tree already as a relative of the shown individual, and the
+// reverse (the Studio, a user with EDIT), as in the Delphi version:
+//   POST /person/relative/link    with LinkRelativeRequest
+//   POST /person/relative/unlink  with UnlinkRequest
+//   POST /person/children/sort    with SortChildrenRequest
+// The answer is FamiliesResponse. A link goes where adding a new relative of that kind goes, with
+// one more choice for a father or mother: one of their families, in which the individual becomes
+// a child. Refused when it is impossible: someone as their own ancestor, a second father, a child
+// who has parents already (unlink first), or a link that exists already.
+// Unlinking takes the individual out of one family without deleting anyone; the family goes as
+// with a delete (at most one member left and nothing of its own).
+
+const val PATH_PERSON_RELATIVE_LINK = "person/relative/link"
+const val PATH_PERSON_RELATIVE_UNLINK = "person/relative/unlink"
+const val PATH_PERSON_CHILDREN_SORT = "person/children/sort"
+
+@Serializable
+data class LinkRelativeRequest(
+    /** The individual whose details are shown */
+    val individual: Int,
+    /** What [other] becomes of the individual */
+    val kind: RelativeKind,
+    /** Someone in the tree already */
+    val other: Int,
+    /**
+     * For a child: one of the individual's families; for a partner: one of those without partner;
+     * for a father or mother: one of the other's families, in which the individual becomes a child.
+     * Null for the family as a new relative gets it.
+     */
+    val family: Int? = null,
+)
+
+/** The individual leaves [family]: as a child, or as a partner */
+@Serializable
+data class UnlinkRequest(val individual: Int, val family: Int)
+
+/** The children of [family], one of the individual's own, by birth date; those without one last, in their order */
+@Serializable
+data class SortChildrenRequest(val individual: Int, val family: Int)
+
+@Serializable
+data class FamiliesResponse(
+    /** The shown individual anew */
+    val person: PersonResponse,
+    /** The new and changed families, as the tree index has them */
+    val families: List<TreeFamily> = emptyList(),
+    /** The families that went */
+    val removedFamilies: List<Int> = emptyList(),
+)

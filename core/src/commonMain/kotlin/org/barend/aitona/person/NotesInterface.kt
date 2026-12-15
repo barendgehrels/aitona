@@ -7,9 +7,9 @@ import kotlinx.serialization.Serializable
 //   POST /person/note/delete  with DeleteNoteRequest
 //   POST /person/note/move    with MoveNoteRequest: one place up or down among its owner's notes
 // The answer is the individual's new PersonResponse. A note belongs to the individual, to one of
-// the families in which they are husband or wife, to one of their names, or to one of their (or
-// those families') events: the request says which (family, name, event; none for the
-// individual). A note that is also used elsewhere (a NOTE record of GEDCOM) changes there too;
+// the families in which they are husband or wife, to one of their names, to one of their (or
+// those families') events, or to one of their images or files: the request says which (family,
+// name, event, media; none for the individual). A note that is also used elsewhere (a NOTE record of GEDCOM) changes there too;
 // deleting it here only unlinks it.
 
 const val PATH_PERSON_NOTE = "person/note"
@@ -33,6 +33,7 @@ data class DeleteNoteRequest(
     val family: Int? = null,
     val name: Int? = null,
     val event: Int? = null,
+    val media: Int? = null,
 )
 
 /** [up]: one place up (earlier), else down; among the notes of the same owner */
@@ -44,6 +45,7 @@ data class MoveNoteRequest(
     val family: Int? = null,
     val name: Int? = null,
     val event: Int? = null,
+    val media: Int? = null,
 )
 
 @Serializable
@@ -58,6 +60,8 @@ data class NoteEdit(
     val name: Int? = null,
     /** … or one of their events (or of those families) */
     val event: Int? = null,
+    /** … or one of their images or files */
+    val media: Int? = null,
     /** Where it is used, or not: "fan, -family" (see UseIn.kt); null leaves it as it is, empty clears it */
     val useIn: String? = null,
 )

@@ -15,20 +15,10 @@ import org.barend.aitona.importer.Table
 import org.barend.aitona.importer.Schema as S
 import web.http.Response
 
-private external interface SourceRow {
-    val id: Int
-    val gcTITL: String?
-    val gcAUTH: String?
-    val gcABBR: String?
-}
-
 /** POST /sources: all sources, to cite one; for a user with EDIT */
 suspend fun handleSources(call: Call): Response {
     requirePermission(call, Permission.EDIT)
-    val rows = requireDb(call.env).prepare(
-        "SELECT id, gcTITL, gcAUTH, gcABBR FROM ${S.SOUR.name} ORDER BY coalesce(gcTITL, gcABBR) COLLATE NOCASE, id",
-    ).all<SourceRow>().await().results
-    return jsonResponse(SourcesResponse(rows.map { SourceSummary(it.id, it.gcTITL, it.gcAUTH, it.gcABBR) }))
+    return jsonResponse(SourcesResponse(sourceSummaries(requireDb(call.env))))
 }
 
 /** POST /person/citation with core's CitationRequest, for a user with EDIT: a new citation, or a change of one */
@@ -110,6 +100,8 @@ private suspend fun isLinked(db: D1Database, owner: CitationOwner, citation: Int
 private external interface CitationRow {
     val gcPAGE: String?
     val gcQUAY: String?
+    val gcEVEN: String?
+    val gcROLE: String?
 }
 
 internal suspend fun saveCitation(db: D1Database, request: CitationRequest, changed: String, userId: Int? = null) {
@@ -121,12 +113,20 @@ internal suspend fun saveCitation(db: D1Database, request: CitationRequest, chan
     if (id == null && ids(db, "SELECT id FROM ${S.SOUR.name} WHERE id = ?", edit.source).isEmpty()) conflict()
     val page = edit.page.trim().ifEmpty { null }
     val quality = edit.quality.trim().ifEmpty { null }
+    val eventType = edit.eventType.trim().ifEmpty { null }
+    val role = edit.role.trim().ifEmpty { null }
     val history = History(userId, changed)
     val historyRow = if (id == null) {
-        history.inserted(S.CIT, changedFields("source" to true, "page" to (page != null), "quality" to (quality != null)))
+        history.inserted(
+            S.CIT,
+            changedFields("source" to true, "page" to (page != null), "quality" to (quality != null), "event" to (eventType != null), "role" to (role != null)),
+        )
     } else {
-        val old = db.prepare("SELECT gcPAGE, gcQUAY FROM ${S.CIT.name} WHERE id = ?").bind(id).first<CitationRow>().await()
-        changedFields("page" to (old?.gcPAGE.orNone() != page), "quality" to (old?.gcQUAY.orNone() != quality))?.let { history.updated(S.CIT, id, it) }
+        val old = db.prepare("SELECT gcPAGE, gcQUAY, gcEVEN, gcROLE FROM ${S.CIT.name} WHERE id = ?").bind(id).first<CitationRow>().await()
+        changedFields(
+            "page" to (old?.gcPAGE.orNone() != page), "quality" to (old?.gcQUAY.orNone() != quality),
+            "event" to (old?.gcEVEN.orNone() != eventType), "role" to (old?.gcROLE.orNone() != role),
+        )?.let { history.updated(S.CIT, id, it) }
     }
     run(db, citationStatements(owner, id, edit, changed) + listOfNotNull(historyRow))
 }
@@ -157,19 +157,27 @@ internal suspend fun moveCitation(db: D1Database, request: MoveCitationRequest, 
     if (statements.isNotEmpty()) run(db, statements + owner.change + History(userId, changed).updated(S.CIT, request.citation, "order"))
 }
 
-/** Inserts a new citation ([id] null) of the source of [edit], linked last; or changes page and quality of one */
+/** Inserts a new citation ([id] null) of the source of [edit], linked last; or changes page, quality, event and role of one */
 internal fun citationStatements(owner: CitationOwner, id: Int?, edit: CitationEdit, changed: String): List<SqlStatement> {
     val page = edit.page.trim().ifEmpty { null }
     val quality = edit.quality.trim().ifEmpty { null }
+    val eventType = edit.eventType.trim().ifEmpty { null }
+    val role = edit.role.trim().ifEmpty { null }
     if (id != null) {
         return listOf(
-            SqlStatement("UPDATE ${S.CIT.name} SET gcPAGE = ?, gcQUAY = ?, gcCHAN = ? WHERE id = ?", listOf(page, quality, changed, id)),
+            SqlStatement(
+                "UPDATE ${S.CIT.name} SET gcPAGE = ?, gcQUAY = ?, gcEVEN = ?, gcROLE = ?, gcCHAN = ? WHERE id = ?",
+                listOf(page, quality, eventType, role, changed, id),
+            ),
             owner.change,
         )
     }
     val last = "(SELECT coalesce(max(seq), 0) + 1 FROM ${owner.link.name} WHERE ${owner.ownerColumn} = ?)"
     return listOf(
-        SqlStatement("INSERT INTO ${S.CIT.name} (sour_id, gcPAGE, gcQUAY, gcCHAN) VALUES (?, ?, ?, ?)", listOf(edit.source, page, quality, changed)),
+        SqlStatement(
+            "INSERT INTO ${S.CIT.name} (sour_id, gcPAGE, gcQUAY, gcEVEN, gcROLE, gcCHAN) VALUES (?, ?, ?, ?, ?, ?)",
+            listOf(edit.source, page, quality, eventType, role, changed),
+        ),
         SqlStatement(
             "INSERT INTO ${owner.link.name} (${owner.ownerColumn}, cit_id, seq) VALUES (?, (SELECT max(id) FROM ${S.CIT.name}), $last)",
             listOf(owner.ownerId, owner.ownerId),

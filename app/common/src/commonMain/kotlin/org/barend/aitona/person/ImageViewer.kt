@@ -1,6 +1,13 @@
 package org.barend.aitona.person
 
 import org.barend.aitona.resources.Res
+import org.barend.aitona.resources.label_title
+import org.barend.aitona.resources.label_date
+import org.barend.aitona.foundation.text
+import org.barend.aitona.resources.media_remove_image_confirm
+import org.barend.aitona.resources.media_remove_image_shared_confirm
+import org.barend.aitona.resources.problem_media_title_too_long
+import androidx.compose.foundation.layout.Spacer
 import org.barend.aitona.resources.media_image
 import org.barend.aitona.resources.button_open_original
 import org.barend.aitona.resources.button_close
@@ -96,10 +103,11 @@ private val WIDE = 720.dp
  * An image as large as the window allows, with a red arrow to each person on it who has one,
  * numbered from left to right, and the list of the people on it (a click on a name selects them).
  * With [canEdit] (the Studio): choose a person, then click on the image where they are; and add
- * someone else to the image, or remove them.
+ * someone else to the image, or remove them. Also its title, notes and removal: the one place
+ * where an image is edited.
  */
 @Composable
-fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onAction: (TreeAction) -> Unit, canEdit: Boolean) {
+fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onAction: (TreeAction) -> Unit, canEdit: Boolean, notes: NoteAccess? = null) {
     val close = { onAction(TreeAction.CloseImage) }
     item.sha256?.let { sha256 ->
         LaunchedEffect(sha256, bitmap == null) { if (bitmap == null) onAction(TreeAction.LoadImage(sha256)) }
@@ -131,8 +139,10 @@ fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onActi
                 }
                 val people = @Composable { modifier: Modifier ->
                     Column(modifier.verticalScroll(rememberScrollState())) {
+                        if (cropping == null) ImageDetails(view, item, onAction, canEdit, notes)
                         if (canEdit && bitmap != null) PortraitActions(view, item, onAction)
                         if (cropping == null) PeopleOnImage(view, item.people, numbers, onAction, canEdit)
+                        if (canEdit && cropping == null) DeleteImage(view, item, onAction)
                     }
                 }
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -395,4 +405,55 @@ private fun SmallAction(text: String, enabled: Boolean, onClick: () -> Unit) {
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.clickable(enabled = enabled, onClick = onClick).padding(vertical = 2.dp),
     )
+}
+
+/**
+ * Its notes (in the Studio a click edits one), and in the Studio also its title, a note icon and
+ * Remove (twice, to confirm).
+ */
+@Composable
+private fun ImageDetails(view: ImageView, item: PersonMedia, onAction: (TreeAction) -> Unit, canEdit: Boolean, notes: NoteAccess?) {
+    val small = MaterialTheme.typography.bodySmall
+    val enabled = !view.isSaving
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+        if (canEdit) {
+            var draft by remember(item.id, item.title, item.date) { mutableStateOf(MediaDraft.of(view.individual, item)) }
+            OutlinedTextField(
+                draft.title, { draft = draft.copy(title = it) }, label = { Text(stringResource(Res.string.label_title)) },
+                singleLine = true, enabled = enabled, isError = draft.problem != null, modifier = Modifier.fillMaxWidth(),
+            )
+            draft.problem?.let { Text(it.text(), color = MaterialTheme.colorScheme.error, style = small) }
+            DateField(stringResource(Res.string.label_date), draft.date, enabled) { draft = draft.copy(date = it) }
+            if (draft.isChanged) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onAction(TreeAction.SaveImage(draft)) }, enabled = enabled && draft.problem == null && draft.isDateValid) {
+                        Text(stringResource(Res.string.button_save))
+                    }
+                    TextButton(onClick = { draft = MediaDraft.of(view.individual, item) }, enabled = enabled) { Text(stringResource(Res.string.button_cancel)) }
+                }
+            }
+            notes?.let { NoteButton(it, NoteTarget(media = item.id), enabled) }
+        } else {
+            item.date?.let { Text(it, style = small) }
+        }
+        for (note in item.notes) {
+            val text = note.text?.takeIf { it.isNotBlank() } ?: continue
+            val edit = if (canEdit && note.id != null) Modifier.clickable { onAction(TreeAction.EditNote(NoteItem(note, NoteTarget(media = item.id)))) } else Modifier
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = edit.fillMaxWidth().padding(vertical = 2.dp))
+        }
+        if (canEdit || item.notes.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    }
+}
+
+/** The Studio: Delete at the bottom of the panel, left; pressed twice, to confirm */
+@Composable
+private fun DeleteImage(view: ImageView, item: PersonMedia, onAction: (TreeAction) -> Unit) {
+    var confirming by remember(item.id) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp)) {
+        if (confirming) {
+            val question = if (item.shared) Res.string.media_remove_image_shared_confirm else Res.string.media_remove_image_confirm
+            Text(stringResource(question), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        DeleteButton({ if (confirming) onAction(TreeAction.RemoveImage) else confirming = true }, enabled = !view.isSaving)
+    }
 }

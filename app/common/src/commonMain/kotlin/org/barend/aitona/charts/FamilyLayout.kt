@@ -3,6 +3,7 @@ package org.barend.aitona.charts
 import org.barend.aitona.person.displayName
 import org.barend.aitona.tree.Genealogy
 import org.barend.aitona.tree.TreeEvent
+import org.barend.aitona.tree.TreeFamily
 import org.barend.aitona.tree.TreeIndividual
 import org.barend.aitona.tree.TreePortrait
 import kotlin.math.max
@@ -44,8 +45,11 @@ private const val LINE_HEIGHT = 1.18f
 
 private fun lineHeight(size: Float) = size * PT * LINE_HEIGHT
 
-/** Two lines of name, birth, death, and the marriage of a partner */
-private val CAPTION_H = 2 * lineHeight(NAME_SIZE) + 2 * lineHeight(DATE_SIZE) + lineHeight(MARRIED_SIZE)
+/** The lines of a partner's marriages and divorces: at most this many; more are put together in the last */
+private const val FAMILY_LINES = 2
+
+/** Two lines of name, birth, death, and the marriages and divorces of a partner */
+private val CAPTION_H = 2 * lineHeight(NAME_SIZE) + 2 * lineHeight(DATE_SIZE) + FAMILY_LINES * lineHeight(MARRIED_SIZE)
 
 /** The height of every card */
 val CARD_H = 2 * CARD_PAD + SLOT_PAD + PHOTO_H + CAPTION_GAP + CAPTION_H + SLOT_PAD
@@ -57,7 +61,7 @@ data class FamilySlot(
     val x: Float,
     val y: Float,
     val portrait: TreePortrait?,
-    /** The name (one or two lines), birth, death, and for a partner the marriage */
+    /** The name (one or two lines), birth, death, and for a partner the marriages and divorces */
     val lines: List<SizedLine>,
     /** "M", "F" or another, for the empty photo */
     val sex: String?,
@@ -116,8 +120,19 @@ fun familyDates(individual: TreeIndividual): List<String> = listOfNotNull(
     individual.death?.let { death -> death.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "† $it" } ?: "†" },
 )
 
-/** "⚭ 12 May 1875", as the date is written; empty without one */
-fun marriedText(married: TreeEvent?): String = married?.date?.takeIf { it.isNotBlank() }?.let { "⚭ $it" }.orEmpty()
+/**
+ * The marriages ("⚭ 12 May 1875") and divorces ("÷ 3 Jan 1880") of a family, as the dates are
+ * written; a bare symbol without a date. At most FAMILY_LINES texts: more are joined in the last.
+ */
+fun familyEventTexts(family: TreeFamily?): List<String> {
+    val texts = family?.let { f ->
+        f.marriages.map { marriedSymbol("⚭", it) } + f.divorces.map { marriedSymbol("÷", it) }
+    }.orEmpty()
+    return if (texts.size <= FAMILY_LINES) texts else texts.take(FAMILY_LINES - 1) + texts.drop(FAMILY_LINES - 1).joinToString(" ")
+}
+
+private fun marriedSymbol(symbol: String, event: TreeEvent): String =
+    event.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "$symbol $it" } ?: symbol
 
 /**
  * The chart of [rootId] and their descendants, [generations] rows deep; null for an unknown
@@ -224,8 +239,8 @@ private class FamilyBuilder(private val genealogy: Genealogy, private val textWi
         return if (w <= room) line else line.copy(size = max(MIN_DATE_SIZE, size * room / w))
     }
 
-    /** The caption of a slot: the name in at most two lines that fit, birth, death, and the marriage of a partner */
-    private fun caption(individual: TreeIndividual?, married: String?): List<SizedLine> {
+    /** The caption of a slot: the name in at most two lines that fit, birth, death, and the marriages of a partner */
+    private fun caption(individual: TreeIndividual?, events: List<String>): List<SizedLine> {
         val room = SLOT_W - 0.5f
         val raw = individual?.name?.takeIf { it.isNotBlank() } ?: "?"
         val candidates = nameLines(raw, individual?.surname).filter { it.size <= 2 }
@@ -233,7 +248,7 @@ private class FamilyBuilder(private val genealogy: Genealogy, private val textWi
             ?: candidates.last()
         val nameLines = names.map { SizedLine(it, FanStyle.Name, NAME_SIZE) }
         val dates = individual?.let(::familyDates).orEmpty().map { fitted(it, DATE_SIZE, room) }
-        return nameLines + dates + listOfNotNull(married?.takeIf { it.isNotEmpty() }?.let { fitted(it, MARRIED_SIZE, room) })
+        return nameLines + dates + events.map { fitted(it, MARRIED_SIZE, room) }
     }
 
     /**
@@ -245,12 +260,12 @@ private class FamilyBuilder(private val genealogy: Genealogy, private val textWi
         val cardX = left + (node.width - node.cardWidth) / 2
         val partnerSlots = node.partners.withIndex().filter { it.value != null }
         val familyIds = genealogy.partnerFamilyIds(node.id)
-        val slots = mutableListOf(slot(node.id, cardX + CARD_PAD, top + CARD_PAD, null))
+        val slots = mutableListOf(slot(node.id, cardX + CARD_PAD, top + CARD_PAD, emptyList()))
         val slotOfFamily = IntArray(node.partners.size) { 0 }
         for ((n, indexed) in partnerSlots.withIndex()) {
             val (family, partner) = indexed
-            val married = marriedText(genealogy.family(familyIds[family])?.married)
-            slots += slot(partner!!, cardX + CARD_PAD + (n + 1) * SLOT_W, top + CARD_PAD, married)
+            val events = familyEventTexts(genealogy.family(familyIds[family]))
+            slots += slot(partner!!, cardX + CARD_PAD + (n + 1) * SLOT_W, top + CARD_PAD, events)
             slotOfFamily[family] = n + 1
         }
         out.cards += FamilyCard(cardX, top, node.cardWidth, slots, node.more)
@@ -294,9 +309,9 @@ private class FamilyBuilder(private val genealogy: Genealogy, private val textWi
         }
     }
 
-    private fun slot(id: Int, x: Float, y: Float, married: String?): FamilySlot {
+    private fun slot(id: Int, x: Float, y: Float, events: List<String>): FamilySlot {
         val individual = genealogy[id]
-        return FamilySlot(id, x, y, individual?.portrait, caption(individual, married), individual?.sex)
+        return FamilySlot(id, x, y, individual?.portrait, caption(individual, events), individual?.sex)
     }
 }
 

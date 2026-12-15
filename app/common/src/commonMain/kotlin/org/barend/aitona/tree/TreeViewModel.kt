@@ -37,6 +37,8 @@ import org.barend.aitona.person.MEDIA_DISPLAY
 import org.barend.aitona.person.displayName
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.barend.aitona.person.DeleteEventRequest
+import org.barend.aitona.person.OwnEventType
+import org.barend.aitona.person.needsType
 import org.barend.aitona.person.EventDraft
 import org.barend.aitona.person.EventRequest
 import org.barend.aitona.person.DeleteNoteRequest
@@ -63,6 +65,7 @@ import org.barend.aitona.person.DeleteIndividualResponse
 import org.barend.aitona.foundation.PickedFile
 import org.barend.aitona.foundation.pickFile as platformPickFile
 import org.barend.aitona.person.NoteDraft
+import org.barend.aitona.person.NoteTarget
 import org.barend.aitona.person.NoteItem
 import org.barend.aitona.person.CitationDraft
 import org.barend.aitona.person.CitationItem
@@ -73,6 +76,23 @@ import org.barend.aitona.person.SourceSummary
 import org.barend.aitona.person.MoveNoteRequest
 import org.barend.aitona.person.NoteRequest
 import org.barend.aitona.person.NamesDraft
+import org.barend.aitona.person.LinkDraft
+import org.barend.aitona.person.SourceDraft
+import org.barend.aitona.person.RepositoryDraft
+import org.barend.aitona.person.RepositorySummary
+import org.barend.aitona.person.CitationEdit
+import org.barend.aitona.person.sourceTitle
+import org.barend.aitona.resources.message_citation_copied
+import org.barend.aitona.resources.message_source_deleted
+import org.barend.aitona.resources.message_repository_deleted
+import org.barend.aitona.person.UnlinkConfirmation
+import org.barend.aitona.person.UnlinkRequest
+import org.barend.aitona.person.SortChildrenRequest
+import org.barend.aitona.person.FamiliesResponse
+import org.barend.aitona.resources.message_linked
+import org.barend.aitona.resources.message_unlinked
+import org.barend.aitona.resources.message_children_sorted
+import org.barend.aitona.resources.unlink_confirm
 import org.barend.aitona.person.PersonResponse
 
 data class TreeUiState(
@@ -94,6 +114,8 @@ data class TreeUiState(
     val images: Map<String, ImageBitmap> = emptyMap(),
     /** The thumbnails of the media grid, by sha256: those of the individual shown, and the most recent others */
     val thumbnails: Map<String, ImageBitmap> = emptyMap(),
+    /** The files (sha256) whose display copy could not be loaded: shown without a preview, not as loading forever */
+    val failedMedia: Set<String> = emptySet(),
     /** The portraits for the charts, small and cropped: the most recent ones */
     val portraits: Map<TreePortrait, ImageBitmap> = emptyMap(),
     /** The names of the selected individual while they are edited (the Studio); null otherwise */
@@ -110,6 +132,18 @@ data class TreeUiState(
     val isSavingCitation: Boolean = false,
     /** The sources to cite, loaded when a citation is added; null until then */
     val sources: List<SourceSummary>? = null,
+    /** The source being edited or added, over the citation editor (the Studio); null otherwise */
+    val sourceDraft: SourceDraft? = null,
+    val isSavingSource: Boolean = false,
+    /** The event types of one's own for the kind picker, loaded when an event is edited; null until then */
+    val eventTypes: List<OwnEventType>? = null,
+    /** The repositories to choose from, loaded when a source is edited; null until then */
+    val repositories: List<RepositorySummary>? = null,
+    /** The repository being edited or added, over the source editor (the Studio); null otherwise */
+    val repositoryDraft: RepositoryDraft? = null,
+    val isSavingRepository: Boolean = false,
+    /** A citation copied, to paste in a new one */
+    val copiedCitation: CopiedCitation? = null,
     /** The media file being uploaded or edited (the Studio); null otherwise */
     val mediaDraft: MediaDraft? = null,
     val isSavingMedia: Boolean = false,
@@ -118,6 +152,12 @@ data class TreeUiState(
     /** The new relative being entered (the Studio); null otherwise */
     val relativeDraft: RelativeDraft? = null,
     val isSavingRelative: Boolean = false,
+    /** Someone in the tree being chosen as a relative (the Studio); null otherwise */
+    val linkDraft: LinkDraft? = null,
+    /** Taking the selected individual out of a family, to confirm (the Studio); null otherwise */
+    val unlinkConfirmation: UnlinkConfirmation? = null,
+    /** Linking, unlinking or sorting children */
+    val isSavingLink: Boolean = false,
     /** What goes when the selected individual is deleted, to confirm (the Studio); null otherwise */
     val deleteConfirmation: DeleteConfirmation? = null,
     val isDeleting: Boolean = false,
@@ -132,10 +172,15 @@ data class TreeUiState(
     fun withEditorsClosed(): TreeUiState = copy(
         namesDraft = null, isSavingNames = false, eventDraft = null, isSavingEvent = false,
         noteDraft = null, isSavingNote = false, citationDraft = null, isSavingCitation = false, sources = null,
+        sourceDraft = null, isSavingSource = false, repositories = null, repositoryDraft = null, isSavingRepository = false,
         mediaDraft = null, isSavingMedia = false, imageView = null, relativeDraft = null, isSavingRelative = false,
+        linkDraft = null, unlinkConfirmation = null, isSavingLink = false,
         deleteConfirmation = null, isDeleting = false,
     )
 }
+
+/** A copied citation, with the title of its source */
+data class CopiedCitation(val edit: CitationEdit, val sourceTitle: String)
 
 /** The preview of deleting an individual, with the other members of the families ("Alice Brown, Peter Smith") */
 data class DeleteConfirmation(
@@ -188,6 +233,8 @@ sealed interface TreeAction {
     data class EditNote(val item: NoteItem) : TreeAction
     data class MoveNote(val item: NoteItem, val up: Boolean) : TreeAction
     data object AddNote : TreeAction
+    /** A new note for one name, event or image, from its editor */
+    data class AddNoteTo(val target: NoteTarget) : TreeAction
     data class ChangeNote(val draft: NoteDraft) : TreeAction
     data object SaveNote : TreeAction
     /** The first time: ask to confirm; the second time: delete */
@@ -202,10 +249,31 @@ sealed interface TreeAction {
     /** The first time: ask to confirm; the second time: delete */
     data object DeleteCitation : TreeAction
     data object CancelCitation : TreeAction
+    /** Copy the citation of the editor; paste it in a new one */
+    data object CopyCitation : TreeAction
+    data object PasteCitation : TreeAction
+    /** A new source, or the source of the citation editor: the source editor opens over it */
+    data object NewSource : TreeAction
+    data class EditSource(val id: Int) : TreeAction
+    data class ChangeSource(val draft: SourceDraft) : TreeAction
+    data object SaveSource : TreeAction
+    /** The first time: ask to confirm; the second time: delete */
+    data object DeleteSource : TreeAction
+    data object CancelSource : TreeAction
+    /** A new repository, or one to change; [forRow]: the row of the source editor that gets it */
+    data class NewRepository(val forRow: Int? = null) : TreeAction
+    data class EditRepository(val id: Int, val forRow: Int? = null) : TreeAction
+    data class ChangeRepository(val draft: RepositoryDraft) : TreeAction
+    data object SaveRepository : TreeAction
+    data object DeleteRepository : TreeAction
+    data object CancelRepository : TreeAction
     /** Choose a file to upload for the selected individual; the editor opens with it */
     data object AddMedia : TreeAction
     /** Edit a media file of the selected individual, by its multimedia object */
     data class EditMedia(val id: Int) : TreeAction
+    /** In the image viewer: another title for the image shown, or remove it */
+    data class SaveImage(val draft: MediaDraft) : TreeAction
+    data object RemoveImage : TreeAction
     data class ChangeMedia(val draft: MediaDraft) : TreeAction
     data object SaveMedia : TreeAction
     /** The first time: ask to confirm; the second time: remove */
@@ -236,6 +304,19 @@ sealed interface TreeAction {
     data class ChangeRelative(val draft: RelativeDraft) : TreeAction
     data object SaveRelative : TreeAction
     data object CancelRelative : TreeAction
+    /** Link someone in the tree as a relative of the selected one: the search opens */
+    data class LinkRelative(val kind: RelativeKind) : TreeAction
+    data class SearchLink(val query: String) : TreeAction
+    data class ChooseLink(val other: RelationLink) : TreeAction
+    data class ChooseLinkFamily(val family: Int?) : TreeAction
+    data object SaveLink : TreeAction
+    data object CancelLink : TreeAction
+    /** Take the selected individual out of a family, after a confirmation */
+    data class Unlink(val family: Int) : TreeAction
+    data object ConfirmUnlink : TreeAction
+    data object CancelUnlink : TreeAction
+    /** The children of one of the selected individual's families, by birth date */
+    data class SortChildren(val family: Int) : TreeAction
     /** Delete the selected individual: first what would go, to confirm */
     data object DeleteIndividual : TreeAction
     data object ConfirmDeleteIndividual : TreeAction
@@ -244,7 +325,17 @@ sealed interface TreeAction {
 }
 
 /** An individual as a link: to show and to select */
-data class RelationLink(val id: Int, val text: String, val sex: String?, val adopted: Boolean = false)
+data class RelationLink(
+    val id: Int,
+    val text: String,
+    val sex: String?,
+    val adopted: Boolean = false,
+    /** The birth date as GEDCOM writes it, to check the ages of family events; null when not known */
+    val birth: String? = null,
+)
+
+/** The husband and wife of a family, as the GEDCOM file has them (for a couple of one sex, both in the same role) */
+data class FamilyPartners(val husband: RelationLink?, val wife: RelationLink?)
 
 /** The selected individual and their nearest relations, after the right column of the Delphi version */
 data class Relations(
@@ -256,12 +347,19 @@ data class Relations(
     val partnerOfFamily: Map<Int, RelationLink>,
     /** The families in which the individual is husband or wife, those without a partner too */
     val families: List<Int> = emptyList(),
+    /** The husband and wife per family of the individual: their sex and birth date label and check the ages of an event */
+    val familyPartners: Map<Int, FamilyPartners> = emptyMap(),
     /** No father (mother) in the family in which the individual is a natural child, or no such family */
     val canAddFather: Boolean = true,
     /** The first names of the children per family of the individual, to tell families without partner apart */
     val childrenOfFamily: Map<Int, List<String>> = emptyMap(),
     val canAddMother: Boolean = true,
+    /** The families in which the individual is a child (natural ones first), with the names of their parents */
+    val childFamilies: Map<Int, List<String>> = emptyMap(),
 )
+
+/** The most people a search for a link shows */
+const val MAX_LINK_RESULTS = 50
 
 /** How long the selection must stay before its details are loaded: browsing with the arrow keys loads nothing */
 const val PERSON_LOAD_DELAY_MS = 200L
@@ -360,11 +458,17 @@ class TreeViewModel(
         is TreeAction.ChangeNames -> treeUiState.update { it.copy(namesDraft = action.draft) }
         TreeAction.SaveNames -> saveNames()
         TreeAction.CancelNames -> treeUiState.update { it.copy(namesDraft = null) }
-        is TreeAction.EditEvent -> treeUiState.update { state ->
-            val event = state.person?.events?.firstOrNull { it.id == action.id }
-            state.copy(eventDraft = event?.let { EventDraft.of(state.person.id, it) })
+        is TreeAction.EditEvent -> {
+            treeUiState.update { state ->
+                val event = state.person?.events?.firstOrNull { it.id == action.id }
+                state.copy(eventDraft = event?.let { EventDraft.of(state.person.id, it) })
+            }
+            loadEventTypes()
         }
-        TreeAction.AddEvent -> treeUiState.update { state -> state.copy(eventDraft = state.person?.let { EventDraft.new(it.id) }) }
+        TreeAction.AddEvent -> {
+            treeUiState.update { state -> state.copy(eventDraft = state.person?.let { EventDraft.new(it.id) }) }
+            loadEventTypes()
+        }
         is TreeAction.ChangeEvent -> treeUiState.update { it.copy(eventDraft = action.draft) }
         TreeAction.SaveEvent -> saveEvent()
         TreeAction.DeleteEvent -> deleteEvent()
@@ -373,6 +477,7 @@ class TreeViewModel(
             state.copy(noteDraft = state.person?.let { NoteDraft.of(it.id, action.item) })
         }
         is TreeAction.MoveNote -> moveNote(action.item, action.up)
+        is TreeAction.AddNoteTo -> treeUiState.update { state -> state.copy(noteDraft = state.person?.let { NoteDraft.new(it.id, action.target) }) }
         TreeAction.AddNote -> treeUiState.update { state -> state.copy(noteDraft = state.person?.let { NoteDraft.new(it.id) }) }
         is TreeAction.ChangeNote -> treeUiState.update { it.copy(noteDraft = action.draft) }
         TreeAction.SaveNote -> saveNote()
@@ -387,11 +492,44 @@ class TreeViewModel(
         TreeAction.SaveCitation -> saveCitation()
         TreeAction.DeleteCitation -> deleteCitation()
         TreeAction.CancelCitation -> treeUiState.update { it.copy(citationDraft = null) }
+        TreeAction.CopyCitation -> copyCitation()
+        TreeAction.PasteCitation -> treeUiState.update { state ->
+            val copied = state.copiedCitation
+            state.copy(citationDraft = state.citationDraft?.takeIf { it.isNew && copied != null }?.pasted(copied!!.edit, copied.sourceTitle) ?: state.citationDraft)
+        }
+        TreeAction.NewSource -> {
+            treeUiState.update { it.copy(sourceDraft = SourceDraft()) }
+            loadRepositories()
+        }
+        is TreeAction.EditSource -> editSource(action.id)
+        is TreeAction.ChangeSource -> treeUiState.update { it.copy(sourceDraft = action.draft) }
+        TreeAction.SaveSource -> saveSource()
+        TreeAction.DeleteSource -> deleteSource()
+        TreeAction.CancelSource -> treeUiState.update { it.copy(sourceDraft = null) }
+        is TreeAction.NewRepository -> treeUiState.update { it.copy(repositoryDraft = RepositoryDraft(forRow = action.forRow)) }
+        is TreeAction.EditRepository -> treeUiState.update { state ->
+            val summary = state.repositories?.firstOrNull { it.id == action.id }
+            state.copy(repositoryDraft = summary?.let { RepositoryDraft.of(it).copy(forRow = action.forRow) })
+        }
+        is TreeAction.ChangeRepository -> treeUiState.update { it.copy(repositoryDraft = action.draft) }
+        TreeAction.SaveRepository -> saveRepository()
+        TreeAction.DeleteRepository -> deleteRepository()
+        TreeAction.CancelRepository -> treeUiState.update { it.copy(repositoryDraft = null) }
         TreeAction.AddMedia -> addMedia()
         is TreeAction.AddRelative -> treeUiState.update { state -> state.copy(relativeDraft = newRelative(action.kind)) }
         is TreeAction.ChangeRelative -> treeUiState.update { it.copy(relativeDraft = action.draft) }
         TreeAction.SaveRelative -> saveRelative()
         TreeAction.CancelRelative -> treeUiState.update { it.copy(relativeDraft = null) }
+        is TreeAction.LinkRelative -> treeUiState.update { state -> state.copy(linkDraft = newLink(action.kind)) }
+        is TreeAction.SearchLink -> searchLink(action.query)
+        is TreeAction.ChooseLink -> chooseLink(action.other)
+        is TreeAction.ChooseLinkFamily -> treeUiState.update { it.copy(linkDraft = it.linkDraft?.copy(family = action.family)) }
+        TreeAction.SaveLink -> saveLink()
+        TreeAction.CancelLink -> treeUiState.update { it.copy(linkDraft = null) }
+        is TreeAction.Unlink -> confirmUnlink(action.family)
+        TreeAction.ConfirmUnlink -> unlink()
+        TreeAction.CancelUnlink -> treeUiState.update { it.copy(unlinkConfirmation = null) }
+        is TreeAction.SortChildren -> sortChildren(action.family)
         TreeAction.DeleteIndividual -> previewDelete()
         TreeAction.ConfirmDeleteIndividual -> deleteIndividual()
         TreeAction.CancelDeleteIndividual -> treeUiState.update { it.copy(deleteConfirmation = null) }
@@ -399,6 +537,12 @@ class TreeViewModel(
             val media = state.person?.media?.firstOrNull { it.id == action.id }
             state.copy(mediaDraft = media?.let { MediaDraft.of(state.person.id, it) })
         }
+        is TreeAction.SaveImage -> if (action.draft.isDateValid) {
+            changeImage { view ->
+                gateway.changeMedia(ChangeMediaRequest(view.individual, view.media, action.draft.title.trim(), action.draft.dateOrNull))
+            }
+        } else Unit
+        TreeAction.RemoveImage -> changeImage { view -> gateway.deleteMedia(DeleteMediaRequest(view.individual, view.media)) }
         is TreeAction.ChangeMedia -> treeUiState.update { it.copy(mediaDraft = action.draft) }
         TreeAction.SaveMedia -> saveMedia()
         TreeAction.DeleteMedia -> deleteMedia()
@@ -540,6 +684,12 @@ class TreeViewModel(
             treeUiState.update { it.copy(eventDraft = null) }
             return
         }
+        if (needsType(draft.code)) {
+            val type = OwnEventType(draft.code, draft.type.trim())
+            treeUiState.update { state ->
+                state.copy(eventTypes = state.eventTypes?.let { types -> if (type in types) types else (types + type).sortedBy { it.type.lowercase() } })
+            }
+        }
         changeEvent { gateway.saveEvent(EventRequest(draft.individual, draft.edit)) }
     }
 
@@ -594,7 +744,7 @@ class TreeViewModel(
             return
         }
         val target = draft.target
-        changeNote { gateway.deleteNote(DeleteNoteRequest(draft.individual, id, target.family, target.name, target.event)) }
+        changeNote { gateway.deleteNote(DeleteNoteRequest(draft.individual, id, target.family, target.name, target.event, target.media)) }
     }
 
     /** One place up or down among the notes of the same owner; saved at once */
@@ -603,7 +753,7 @@ class TreeViewModel(
         val id = item.note.id ?: return
         if (treeUiState.value.isSavingNote) return
         val target = item.target
-        changeNote { gateway.moveNote(MoveNoteRequest(person.id, id, up, target.family, target.name, target.event)) }
+        changeNote { gateway.moveNote(MoveNoteRequest(person.id, id, up, target.family, target.name, target.event, target.media)) }
     }
 
     /** A new citation: the editor opens at once; the sources load (again) meanwhile */
@@ -670,6 +820,178 @@ class TreeViewModel(
                 },
             )
         }
+    }
+
+    private fun copyCitation() {
+        val draft = treeUiState.value.citationDraft ?: return
+        if (draft.source <= 0) return
+        treeUiState.update { it.copy(copiedCitation = CopiedCitation(draft.edit, draft.sourceTitle)) }
+        messages.show(Res.string.message_citation_copied)
+    }
+
+    /** The types of one's own, once: a saved EVEN or FACT adds its type to them */
+    private fun loadEventTypes() {
+        if (treeUiState.value.eventTypes != null) return
+        viewModelScope.launch {
+            gateway.eventTypes().fold(
+                onSuccess = { response -> treeUiState.update { it.copy(eventTypes = response.types) } },
+                onFailure = { error -> messages.show(error) },
+            )
+        }
+    }
+
+    private fun loadRepositories() {
+        viewModelScope.launch {
+            gateway.repositories().fold(
+                onSuccess = { response -> treeUiState.update { it.copy(repositories = response.repositories) } },
+                onFailure = { error -> messages.show(error) },
+            )
+        }
+    }
+
+    private fun editSource(id: Int) {
+        if (treeUiState.value.isSavingSource) return
+        treeUiState.update { it.copy(isSavingSource = true) }
+        viewModelScope.launch {
+            gateway.source(id).fold(
+                onSuccess = { details -> treeUiState.update { it.copy(sourceDraft = SourceDraft.of(details), isSavingSource = false) } },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingSource = false) }
+                    messages.show(error)
+                },
+            )
+        }
+        loadRepositories()
+    }
+
+    /**
+     * Saves the source; then the sources anew, and a new citation cites it. When it was changed,
+     * the individual's details anew too: they show its title.
+     */
+    private fun saveSource() {
+        val draft = treeUiState.value.sourceDraft ?: return
+        if (treeUiState.value.isSavingSource) return
+        draft.problem?.let {
+            messages.show(it, isError = true)
+            return
+        }
+        if (!draft.isChanged) {
+            treeUiState.update { it.copy(sourceDraft = null) }
+            return
+        }
+        treeUiState.update { it.copy(isSavingSource = true) }
+        viewModelScope.launch {
+            gateway.saveSource(draft.edit).fold(
+                onSuccess = { details ->
+                    val title = sourceTitle(SourceSummary(details.id, details.title, details.author, details.abbreviation))
+                    treeUiState.update { state ->
+                        val citation = state.citationDraft?.let { c ->
+                            if (c.isNew && (draft.isNew || c.source == details.id)) c.copy(source = details.id, sourceTitle = title) else c
+                        }
+                        state.copy(sourceDraft = null, isSavingSource = false, citationDraft = citation)
+                    }
+                    gateway.sources().onSuccess { response -> treeUiState.update { it.copy(sources = response.sources) } }
+                    if (!draft.isNew) reloadPerson()
+                },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingSource = false) }
+                    messages.show(error)
+                },
+            )
+        }
+    }
+
+    private fun deleteSource() {
+        val draft = treeUiState.value.sourceDraft ?: return
+        val id = draft.id ?: return
+        if (treeUiState.value.isSavingSource || !draft.canDelete) return
+        if (!draft.confirmingDelete) {
+            treeUiState.update { it.copy(sourceDraft = draft.copy(confirmingDelete = true)) }
+            return
+        }
+        treeUiState.update { it.copy(isSavingSource = true) }
+        viewModelScope.launch {
+            gateway.deleteSource(id).fold(
+                onSuccess = { response ->
+                    treeUiState.update { state ->
+                        val citation = state.citationDraft?.let { if (it.source == id) it.copy(source = 0, sourceTitle = "") else it }
+                        state.copy(sourceDraft = null, isSavingSource = false, sources = response.sources, citationDraft = citation)
+                    }
+                    messages.show(Res.string.message_source_deleted)
+                },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingSource = false) }
+                    messages.show(error)
+                },
+            )
+        }
+    }
+
+    /** Saves the repository; the row of the source editor it was made for gets it */
+    private fun saveRepository() {
+        val draft = treeUiState.value.repositoryDraft ?: return
+        if (treeUiState.value.isSavingRepository) return
+        draft.problem?.let {
+            messages.show(it, isError = true)
+            return
+        }
+        if (!draft.isChanged) {
+            treeUiState.update { it.copy(repositoryDraft = null) }
+            return
+        }
+        treeUiState.update { it.copy(isSavingRepository = true) }
+        viewModelScope.launch {
+            gateway.saveRepository(draft.edit).fold(
+                onSuccess = { saved ->
+                    treeUiState.update { state ->
+                        val repositories = (state.repositories.orEmpty().filter { it.id != saved.id } + saved)
+                            .sortedWith(compareBy({ it.name.orEmpty().lowercase() }, { it.id }))
+                        val row = draft.forRow
+                        val source = if (row != null) state.sourceDraft?.changeRepository(row) { it.copy(repository = saved.id) } else state.sourceDraft
+                        state.copy(repositoryDraft = null, isSavingRepository = false, repositories = repositories, sourceDraft = source)
+                    }
+                },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingRepository = false) }
+                    messages.show(error)
+                },
+            )
+        }
+    }
+
+    private fun deleteRepository() {
+        val draft = treeUiState.value.repositoryDraft ?: return
+        val id = draft.id ?: return
+        if (treeUiState.value.isSavingRepository || !draft.canDelete) return
+        if (!draft.confirmingDelete) {
+            treeUiState.update { it.copy(repositoryDraft = draft.copy(confirmingDelete = true)) }
+            return
+        }
+        treeUiState.update { it.copy(isSavingRepository = true) }
+        viewModelScope.launch {
+            gateway.deleteRepository(id).fold(
+                onSuccess = { response ->
+                    treeUiState.update { state ->
+                        // A new row of the source editor may have chosen it
+                        val source = state.sourceDraft?.let { s ->
+                            s.repositories.filter { it.repository.repository == id }.fold(s) { d, row -> d.changeRepository(row.key) { it.copy(repository = 0) } }
+                        }
+                        state.copy(repositoryDraft = null, isSavingRepository = false, repositories = response.repositories, sourceDraft = source)
+                    }
+                    messages.show(Res.string.message_repository_deleted)
+                },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingRepository = false) }
+                    messages.show(error)
+                },
+            )
+        }
+    }
+
+    /** The details of the selected individual anew (after a change elsewhere that they show) */
+    private fun reloadPerson() {
+        val id = treeUiState.value.person?.id ?: return
+        viewModelScope.launch { gateway.person(id).onSuccess { personSaved(it) } }
     }
 
     /** Saves or deletes the note of the editor; it closes when that worked */
@@ -757,6 +1079,115 @@ class TreeViewModel(
         else messages.show(Res.string.message_new_relative_added)
     }
 
+    /** The name of [id] as the tree shows it, without the lifetime */
+    private fun nameOf(id: Int): String = genealogy?.get(id)?.name?.takeIf { it.isNotBlank() }?.let(::displayName) ?: UNKNOWN_NAME
+
+    /** The partner of [id] in each of [families] that has one, by name */
+    private fun partnersByFamily(id: Int, families: List<Int>): Map<Int, String> {
+        val loaded = genealogy ?: return emptyMap()
+        return families.mapNotNull { f -> loaded.partnerIn(f, id)?.let { f to nameOf(it) } }.toMap()
+    }
+
+    /** Linking someone as [kind]: for a child or a partner the family as with a new relative, the others once someone is chosen */
+    private fun newLink(kind: RelativeKind): LinkDraft? {
+        val loaded = genealogy ?: return null
+        val id = treeUiState.value.relations?.individual?.id ?: return null
+        val families = loaded.partnerFamilyIds(id)
+        val options: List<Int?> = when (kind) {
+            RelativeKind.CHILD -> families + null
+            RelativeKind.PARTNER -> families.filter { loaded.partnerIn(it, id) == null } + null
+            else -> emptyList()
+        }
+        return LinkDraft(
+            id, nameOf(id), kind, familyOptions = options, partnerOfFamily = partnersByFamily(id, families),
+            family = options.firstOrNull(),
+        )
+    }
+
+    /** Found as the search of the tree finds them; not the individual themselves */
+    private fun searchLink(query: String) {
+        val loaded = genealogy ?: return
+        val draft = treeUiState.value.linkDraft ?: return
+        val results = if (query.isBlank()) null else search(loaded, query)
+            .filter { it != draft.individual }
+            .take(MAX_LINK_RESULTS)
+            .mapNotNull { id -> loaded[id]?.let { RelationLink(id, nodeText(it, NodeText.LIFETIME), it.sex) } }
+        treeUiState.update { it.copy(linkDraft = it.linkDraft?.copy(query = query, results = results)) }
+    }
+
+    /** For a father or mother: their families come to choose from, in which the individual can become a child */
+    private fun chooseLink(other: RelationLink) {
+        val loaded = genealogy ?: return
+        treeUiState.update { state ->
+            val draft = state.linkDraft ?: return@update state
+            val chosen = if (draft.kind == RelativeKind.FATHER || draft.kind == RelativeKind.MOTHER) {
+                val families = loaded.partnerFamilyIds(other.id)
+                draft.copy(other = other, familyOptions = listOf<Int?>(null) + families, partnerOfFamily = partnersByFamily(other.id, families), family = null)
+            } else {
+                draft.copy(other = other)
+            }
+            state.copy(linkDraft = chosen)
+        }
+    }
+
+    private fun saveLink() {
+        val draft = treeUiState.value.linkDraft ?: return
+        val request = draft.request ?: return
+        if (treeUiState.value.isSavingLink) return
+        changeFamilies(onDone = { it.copy(linkDraft = null) }) {
+            gateway.linkRelative(request).onSuccess { messages.show(Res.string.message_linked, nameOf(request.other)) }
+        }
+    }
+
+    private fun confirmUnlink(family: Int) {
+        val relations = treeUiState.value.relations ?: return
+        val loaded = genealogy ?: return
+        val f = loaded.family(family) ?: return
+        val others = (listOfNotNull(f.husband, f.wife) + f.children.map { it.id }).filter { it != relations.individual.id }
+        val names = others.map(::nameOf).ifEmpty { listOf("-") }
+        val text = uiText(Res.string.unlink_confirm, nameOf(relations.individual.id), names.take(3).joinToString(", ") + if (names.size > 3) ", …" else "")
+        treeUiState.update { it.copy(unlinkConfirmation = UnlinkConfirmation(relations.individual.id, family, text)) }
+    }
+
+    private fun unlink() {
+        val confirmation = treeUiState.value.unlinkConfirmation ?: return
+        if (treeUiState.value.isSavingLink) return
+        changeFamilies(onDone = { it.copy(unlinkConfirmation = null) }) {
+            gateway.unlink(UnlinkRequest(confirmation.individual, confirmation.family)).onSuccess { messages.show(Res.string.message_unlinked) }
+        }
+    }
+
+    private fun sortChildren(family: Int) {
+        val id = treeUiState.value.relations?.individual?.id ?: return
+        if (treeUiState.value.isSavingLink) return
+        changeFamilies {
+            gateway.sortChildren(SortChildrenRequest(id, family)).onSuccess { messages.show(Res.string.message_children_sorted) }
+        }
+    }
+
+    /**
+     * Links, unlinks or sorts; then the tree has the new families. The selected individual stays
+     * selected, at their new place when it changed.
+     */
+    private fun changeFamilies(onDone: (TreeUiState) -> TreeUiState = { it }, call: suspend () -> Result<FamiliesResponse>) {
+        treeUiState.update { it.copy(isSavingLink = true) }
+        viewModelScope.launch {
+            call().fold(
+                onSuccess = { response ->
+                    treeUiState.update { onDone(it).copy(isSavingLink = false) }
+                    genealogy = genealogy?.withFamilies(response.families, response.removedFamilies)
+                    personSaved(response.person)
+                    val id = response.person.id
+                    if (treeUiState.value.selectedRow?.individualId != id) reveal(id)
+                },
+                onFailure = { error ->
+                    treeUiState.update { it.copy(isSavingLink = false) }
+                    editFailed(error)
+                },
+            )
+        }
+    }
+
     private fun previewDelete() {
         val loaded = genealogy ?: return
         val id = treeUiState.value.relations?.individual?.id ?: return
@@ -836,13 +1267,16 @@ class TreeViewModel(
             messages.show(it, isError = true)
             return
         }
+        if (!draft.isDateValid) return
         val id = draft.id
         when {
             id == null -> {
                 val file = pickedFile ?: return
-                changeMedia { gateway.addMedia(draft.individual, file.name, draft.title.trim(), file.bytes) }
+                changeMedia { gateway.addMedia(draft.individual, file.name, draft.title.trim(), draft.dateOrNull, file.bytes) }
             }
-            draft.isChanged -> changeMedia { gateway.changeMedia(ChangeMediaRequest(draft.individual, id, draft.title)) }
+            draft.isChanged -> changeMedia {
+                gateway.changeMedia(ChangeMediaRequest(draft.individual, id, draft.title, draft.dateOrNull))
+            }
             else -> treeUiState.update { it.copy(mediaDraft = null) }
         }
     }
@@ -865,7 +1299,7 @@ class TreeViewModel(
             call().fold(
                 onSuccess = { person ->
                     pickedFile = null
-                    treeUiState.update { it.copy(mediaDraft = null, isSavingMedia = false) }
+                    treeUiState.update { it.copy(mediaDraft = null, isSavingMedia = false, failedMedia = emptySet()) }
                     personSaved(person)
                 },
                 onFailure = { error ->
@@ -887,14 +1321,16 @@ class TreeViewModel(
      * name, birth and death; in its rows and in the relations.
      */
     private fun personSaved(person: PersonResponse) {
-        val main = person.names.firstOrNull()
+        val main = person.names.firstOrNull { !it.wrong } ?: person.names.firstOrNull()
         val changed = genealogy
             ?.renamed(
                 person.id, main?.name, main?.surname, person.useIn,
-                person.names.filter { it.useIn != null }.map { TreeName(it.name, it.surname, it.useIn) },
+                person.names.filter { it.useIn != null && !it.wrong }.map { TreeName(it.name, it.surname, it.useIn) },
             )
             ?.withLifetime(person.id, lifetimeEvent(person, "BIRT"), lifetimeEvent(person, "DEAT"))
             ?.withPortrait(person.id, portraitOf(person))
+            ?.withSex(person.id, person.sex)
+            ?.withFamilyEventsOf(person)
         genealogy = changed
         treeUiState.update { state ->
             val isSelected = state.relations?.individual?.id == person.id
@@ -906,9 +1342,9 @@ class TreeViewModel(
         refresh()
     }
 
-    /** As the tree index has it: the individual's own first event with [code] (by id) */
+    /** As the tree index has it: the individual's own first event with [code] (by id), not a wrong one */
     private fun lifetimeEvent(person: PersonResponse, code: String): TreeEvent? =
-        person.events.filter { it.code == code && it.family == null }.minByOrNull { it.id }
+        person.events.filter { it.code == code && it.family == null && !it.wrong }.minByOrNull { it.id }
             ?.let { TreeEvent(it.date, it.sortDate, it.place) }
 
     private val loadingImages = mutableSetOf<String>()
@@ -948,7 +1384,10 @@ class TreeViewModel(
                             state.copy(images = state.images.withRecent(sha256, bitmap, MAX_CACHED_IMAGES, keep = state.shownImages()))
                         }
                     },
-                    onFailure = { error -> log("Image $sha256 not loaded: ${error.message}") },
+                    onFailure = { error ->
+                        log("Image $sha256 not loaded: ${error.message}")
+                        treeUiState.update { it.copy(failedMedia = it.failedMedia + sha256) }
+                    },
                 )
             loadingImages.remove(sha256)
         }
@@ -970,7 +1409,10 @@ class TreeViewModel(
                         state.copy(thumbnails = state.thumbnails.withRecent(sha256, small, MAX_CACHED_THUMBNAILS, keep = shown))
                     }
                 },
-                onFailure = { error -> log("Thumbnail $sha256 not loaded: ${error.message}") },
+                onFailure = { error ->
+                    log("Thumbnail $sha256 not loaded: ${error.message}")
+                    treeUiState.update { it.copy(failedMedia = it.failedMedia + sha256) }
+                },
             )
             loadingThumbnails.remove(sha256)
         }
@@ -1157,7 +1599,8 @@ class TreeViewModel(
                 if (relations == null) return@collectLatest
                 delay(PERSON_LOAD_DELAY_MS)
                 gateway.person(relations.individual.id).fold(
-                    onSuccess = { person -> treeUiState.update { it.copy(person = person, isPersonLoading = false) } },
+                    // Failed loads are tried again: the file may have been repaired since
+                    onSuccess = { person -> treeUiState.update { it.copy(person = person, isPersonLoading = false, failedMedia = emptySet()) } },
                     onFailure = { error ->
                         treeUiState.update { it.copy(isPersonLoading = false) }
                         messages.show(error)
@@ -1170,21 +1613,28 @@ class TreeViewModel(
     private fun relations(genealogy: Genealogy, id: Int): Relations? {
         val individual = genealogy[id] ?: return null
         fun link(other: Int, adopted: Boolean = false) = genealogy[other]?.let {
-            RelationLink(other, nodeText(it, NodeText.LIFETIME), it.sex, adopted)
+            RelationLink(other, nodeText(it, NodeText.LIFETIME), it.sex, adopted, it.birth?.date)
         }
         val families = genealogy.partnerFamilyIds(id)
         return Relations(
-            individual = RelationLink(id, nodeText(individual, NodeText.LIFETIME), individual.sex),
+            individual = RelationLink(id, nodeText(individual, NodeText.LIFETIME), individual.sex, birth = individual.birth?.date),
             parents = genealogy.parents(id).mapNotNull { link(it) },
             spouses = genealogy.partners(id).mapNotNull { link(it) },
             children = genealogy.children(id).mapNotNull { link(it.id, it.adopted) },
             partnerOfFamily = families.mapNotNull { f -> genealogy.partnerIn(f, id)?.let { p -> link(p)?.let { f to it } } }.toMap(),
             families = families,
+            familyPartners = families.mapNotNull { f ->
+                genealogy.family(f)?.let { family -> f to FamilyPartners(family.husband?.let(::link), family.wife?.let(::link)) }
+            }.toMap(),
             canAddFather = genealogy.birthFamily(id)?.husband == null,
             childrenOfFamily = families.associateWith { f ->
                 genealogy.childrenOf(f).mapNotNull { genealogy[it]?.name?.substringBefore(' ')?.takeIf { n -> n.isNotBlank() }?.let(::displayName) }
             },
             canAddMother = genealogy.birthFamily(id)?.wife == null,
+            childFamilies = genealogy.childFamilyIds(id).associateWith { f ->
+                genealogy.family(f)?.let { listOfNotNull(it.husband, it.wife) }.orEmpty()
+                    .mapNotNull { genealogy[it]?.name?.takeIf { n -> n.isNotBlank() }?.let(::displayName) }
+            },
         )
     }
 }

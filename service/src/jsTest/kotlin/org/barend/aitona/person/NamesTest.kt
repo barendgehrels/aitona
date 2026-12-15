@@ -50,6 +50,19 @@ class NamesTest {
     }
 
     @Test
+    fun aWrongName() = GlobalScope.promise {
+        val db = database()
+        val names = person(db, 1).names
+        val edits = names.map { NameEdit(it.id, it.given.orEmpty(), it.surname.orEmpty(), wrong = it.id == names.first().id) }
+        saveNames(db, NamesRequest(1, edits), changed)
+        assertEquals(listOf(true) + List(names.size - 1) { false }, person(db, 1).names.map { it.wrong })
+        assertEquals(1, count(db, "ai_edit_history WHERE record_id = ${names.first().id} AND detail = 'wrong'"))
+        // Not given: left as it is
+        saveNames(db, NamesRequest(1, names.map { NameEdit(it.id, it.given.orEmpty(), it.surname.orEmpty()) }), changed)
+        assertTrue(person(db, 1).names.first().wrong)
+    }
+
+    @Test
     fun editAddRemoveAndReorderInOneGo() = GlobalScope.promise {
         val db = database()
         assertEquals(1, person(db, 1).names[1].citations)
@@ -92,6 +105,39 @@ class NamesTest {
             ),
             historyRows(db),
         )
+    }
+
+    @Test
+    fun theIndividualsOwnFields() = GlobalScope.promise {
+        val db = database()
+        val names = listOf(NameEdit(10, "John", "Johnson"), NameEdit(11, "Jonathan", "Johnson", "Sr"), NameEdit(12, "John", "Jonson"))
+        val record = IndividualRecordEdit(sex = "M", xrefId = "JJ1", rin = " 77 ", rfn = "", afn = "AF-1", resn = "privacy")
+        saveNames(db, NamesRequest(1, names, record = record), changed, userId = 5)
+        val person = person(db, 1)
+        assertEquals(listOf("M", "@JJ1@", "77", null, "AF-1", "privacy"), listOf(person.sex, person.xrefId, person.rin, person.rfn, person.afn, person.resn))
+        assertEquals(listOf("5 update gc_INDI 1 sex, id, rin, afn, restriction"), historyRows(db))
+        assertEquals(1, count(db, "gc_INDI WHERE id = 1 AND gcCHAN = '$changed'"))
+
+        // The same again changes nothing; another's id is refused; an empty id is cleared
+        saveNames(db, NamesRequest(1, names, record = record), changed, userId = 5)
+        assertEquals(1, historyRows(db).size)
+        val taken = runCatching { saveNames(db, NamesRequest(1, names, record = record.copy(xrefId = "@I2@")), changed) }
+        assertEquals(400, (taken.exceptionOrNull() as? ServiceException)?.status)
+        saveNames(db, NamesRequest(1, names, record = record.copy(xrefId = "")), changed)
+        assertNull(person(db, 1).xrefId)
+    }
+
+    @Test
+    fun recordProblems() {
+        assertEquals(null, recordProblem(IndividualRecordEdit()))
+        assertEquals(EditProblem.SEX_INVALID, recordProblem(IndividualRecordEdit(sex = "X")))
+        assertEquals(EditProblem.XREF_INVALID, recordProblem(IndividualRecordEdit(xrefId = "I 12")))
+        assertEquals(EditProblem.XREF_INVALID, recordProblem(IndividualRecordEdit(xrefId = "@" + "I".repeat(21) + "@")))
+        assertEquals(null, recordProblem(IndividualRecordEdit(xrefId = "@I_12@")))
+        assertEquals(EditProblem.RECORD_NUMBER_INVALID, recordProblem(IndividualRecordEdit(rin = "1\n2")))
+        assertEquals(EditProblem.RESTRICTION_INVALID, recordProblem(IndividualRecordEdit(resn = "secret")))
+        assertEquals("@I12@", normalizedXref(" I12 "))
+        assertEquals("", normalizedXref("@@"))
     }
 
     @Test

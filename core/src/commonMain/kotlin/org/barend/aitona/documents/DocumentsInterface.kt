@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 // documents/graves/bach/<file>, and its path is "graves/bach/<file>". The titles and
 // descriptions can be translated, as strings.xml: documents/index-nl.json has the same folders
 // and files with Dutch titles; what it doesn't have stays as in index.json.
-//   POST /documents          the index in the app's language: folders in their order, documents newest first
+//   POST /documents          the index in the app's language: folders and documents in the order of index.json
 //   POST /documents/link     a short-lived URL of one document (by its path), to open in the browser
 //   GET  /documents/<path>   the file, with such a link (or the token)
 
@@ -90,7 +90,6 @@ fun documentPath(folders: List<String>, document: DocumentEntry): String =
 private fun shownDocuments(documents: List<DocumentEntry>): List<DocumentEntry> =
     documents
         .filter { isValidDocumentName(it.file) && it.title.isNotBlank() }
-        .sortedWith(compareByDescending<DocumentEntry> { it.date.orEmpty() })
 
 private fun shownFolders(folders: List<DocumentFolder>, depth: Int): List<DocumentFolder> =
     if (depth > MAX_DOCUMENT_DEPTH) {
@@ -103,9 +102,8 @@ private fun shownFolders(folders: List<DocumentFolder>, depth: Int): List<Docume
     }
 
 /**
- * The usable part of the index: folders in the order of the index (a folder named twice: the
- * first), documents newest first and those without a date at the end, nothing that is not a
- * plain name or has no title, nothing deeper than MAX_DOCUMENT_DEPTH.
+ * The usable part of the index, in its order: nothing that is not a plain name or has no title,
+ * nothing deeper than MAX_DOCUMENT_DEPTH, a folder named twice: the first.
  */
 fun shownIndex(index: DocumentsIndex): DocumentsIndex =
     DocumentsIndex(shownFolders(index.folders, 1), shownDocuments(index.documents))

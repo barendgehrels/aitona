@@ -35,7 +35,6 @@ import androidx.compose.ui.window.DialogProperties
 import org.barend.aitona.foundation.text
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_cancel
-import org.barend.aitona.resources.button_delete
 import org.barend.aitona.resources.button_save
 import org.barend.aitona.resources.citation_delete_confirm
 import org.barend.aitona.resources.citation_new
@@ -46,6 +45,12 @@ import org.barend.aitona.resources.label_for
 import org.barend.aitona.resources.label_page
 import org.barend.aitona.resources.label_quality
 import org.barend.aitona.resources.label_source
+import org.barend.aitona.resources.label_event_cited
+import org.barend.aitona.resources.label_role
+import org.barend.aitona.resources.button_copy
+import org.barend.aitona.resources.button_paste
+import org.barend.aitona.resources.source_new
+import org.barend.aitona.resources.source_edit
 import org.barend.aitona.resources.note_target
 import org.barend.aitona.resources.quality_0
 import org.barend.aitona.resources.quality_1
@@ -70,7 +75,9 @@ fun qualityText(quality: String?): String = QUALITY_LABELS[quality.orEmpty()]?.l
 
 /**
  * One citation: for a new one, whom it belongs to and the source (searched in [sources], null
- * while they load); for both, page and quality. Saved or deleted on its own.
+ * while they load); for both, page, quality, and the event and role cited. Saved or deleted on
+ * its own. [onNewSource] and [onEditSource] open the source editor over this one; [onCopy] keeps
+ * the citation, and [onPaste] (when one is kept) fills a new one with it.
  */
 @Composable
 fun CitationEditor(
@@ -83,6 +90,10 @@ fun CitationEditor(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
+    onNewSource: (() -> Unit)? = null,
+    onEditSource: ((Int) -> Unit)? = null,
+    onCopy: (() -> Unit)? = null,
+    onPaste: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = { if (!isSaving) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 720.dp)) {
@@ -102,7 +113,15 @@ fun CitationEditor(
                 } else if (draft.target != CitationTarget()) {
                     Text(citationTargetText(draft.target, relations, person), style = MaterialTheme.typography.bodyMedium)
                 }
-                Text(stringResource(Res.string.label_source), style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(Res.string.label_source), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    if (onEditSource != null && draft.source > 0) {
+                        TextButton(onClick = { onEditSource(draft.source) }, enabled = enabled) { Text(stringResource(Res.string.source_edit)) }
+                    }
+                    if (onNewSource != null && draft.isNew) {
+                        TextButton(onClick = onNewSource, enabled = enabled) { Text(stringResource(Res.string.source_new)) }
+                    }
+                }
                 if (draft.isNew) {
                     SourceSearch(draft, sources, enabled, onChange)
                 } else {
@@ -113,6 +132,18 @@ fun CitationEditor(
                     label = { Text(stringResource(Res.string.label_page)) }, singleLine = true, enabled = enabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        draft.eventType, { onChange(draft.copy(eventType = it)) },
+                        label = { Text(stringResource(Res.string.label_event_cited)) }, singleLine = true, enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        draft.role, { onChange(draft.copy(role = it)) },
+                        label = { Text(stringResource(Res.string.label_role)) }, singleLine = true, enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Choice(
                     label = stringResource(Res.string.label_quality),
                     selected = qualityText(draft.quality),
@@ -129,7 +160,13 @@ fun CitationEditor(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!draft.isNew) {
-                        OutlinedButton(onClick = onDelete, enabled = enabled) { Text(stringResource(Res.string.button_delete)) }
+                        DeleteButton(onDelete, enabled)
+                    }
+                    if (onCopy != null && draft.source > 0) {
+                        TextButton(onClick = onCopy, enabled = enabled) { Text(stringResource(Res.string.button_copy)) }
+                    }
+                    if (onPaste != null && draft.isNew) {
+                        TextButton(onClick = onPaste, enabled = enabled) { Text(stringResource(Res.string.button_paste)) }
                     }
                     if (isSaving) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.weight(1f))

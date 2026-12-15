@@ -119,6 +119,29 @@ class GedcomImporterTest {
     }
 
     @Test
+    fun aMarriageTypeIsKept() {
+        // The TYPE of a MARR (free text in GEDCOM, such as a registered partnership) is stored as it is
+        val partnership = """
+            0 HEAD
+            0 @I1@ INDI
+            1 NAME Jan /Jansen/
+            0 @I2@ INDI
+            1 NAME Piet /Pietersen/
+            0 @F1@ FAM
+            1 HUSB @I1@
+            1 WIFE @I2@
+            1 MARR
+            2 TYPE registered partnership
+            2 DATE 12 MAR 2001
+            2 PLAC Amsterdam, Netherlands
+            0 TRLR
+        """.trimIndent()
+        val marriage = GedcomImporter(ImportOptions(markTag = "test")).import(partnership).database.rows(S.EVEN).single()
+        assertEquals("MARR", marriage["code"])
+        assertEquals("registered partnership", marriage["gcTYPE"])
+    }
+
+    @Test
     fun familyLinks() {
         val links = db.rows(S.LINK_INDI_FAM)
         assertEquals(2, links.size)

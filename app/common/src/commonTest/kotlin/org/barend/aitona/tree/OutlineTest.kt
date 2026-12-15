@@ -53,6 +53,25 @@ class OutlineTest {
     }
 
     @Test
+    fun theLeftOutAreInAGroupOfTheirOwn() {
+        // Two unlinked individuals, one of them left out of the tree; Mary (a spouse) too. By surname
+        val tree = sampleTree.copy(
+            individuals = sampleTree.individuals.map { if (it.id == 2) it.copy(useIn = "-tree") else it } +
+                TreeIndividual(8, "Peter Fisher", "Fisher", "M", useIn = "-tree, -family") +
+                TreeIndividual(9, "Ken Fisher", "Fisher", "M"),
+        )
+        val genealogy = Genealogy(tree)
+        val rows = outlineRows(genealogy, TreeMode.Descendants, setOf("x"), NodeText.NAME)
+        assertEquals(listOf("d/1", "d/9", "x", "x/8", "x/2"), rows.map { it.key })
+        assertTrue(rows[2].isLeftOutGroup)
+        assertEquals("2", rows[2].text)
+        assertEquals("x", parentKey("x/8"))
+        assertEquals("x/8", keyOf(genealogy, TreeMode.Descendants, 8))
+        // Still below their partner
+        assertEquals("d/1", keyOf(genealogy, TreeMode.Descendants, 1))
+    }
+
+    @Test
     fun keyOfFindsTheShortestPath() {
         assertEquals("d/1", keyOf(genealogy, TreeMode.Descendants, 1))
         assertEquals("d/1/3", keyOf(genealogy, TreeMode.Descendants, 3))

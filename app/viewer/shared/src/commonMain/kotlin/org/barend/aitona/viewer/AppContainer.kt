@@ -7,6 +7,8 @@ import org.barend.aitona.account.AccountGateway
 import org.barend.aitona.account.CloudAccountGateway
 import org.barend.aitona.documents.CloudDocumentsGateway
 import org.barend.aitona.documents.DocumentsGateway
+import org.barend.aitona.info.CloudInfoGateway
+import org.barend.aitona.info.InfoGateway
 import org.barend.aitona.foundation.CloudSessionGateway
 import org.barend.aitona.foundation.Configuration
 import org.barend.aitona.foundation.RefreshSignal
@@ -26,6 +28,7 @@ class AppContainer(scope: CoroutineScope) {
     val accounts: AccountGateway = CloudAccountGateway(session)
     val tree: TreeGateway = CloudTreeGateway(session)
     val documents: DocumentsGateway = CloudDocumentsGateway(session)
+    val info: InfoGateway = CloudInfoGateway(session)
 }
 
 /** Owns the container, so the stores live as long as the app. */

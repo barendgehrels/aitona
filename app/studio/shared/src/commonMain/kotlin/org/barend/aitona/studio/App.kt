@@ -19,7 +19,7 @@ fun App(viewModel: StudioViewModel = viewModel { StudioViewModel() }) {
     MaterialTheme {
         MessagesScaffold(container.messages) { padding ->
             MainScreen(
-                "Aitona Studio", container.session, container.accounts, container.tree, container.documents, container.messages, container.refresh,
+                "Aitona Studio", container.session, container.accounts, container.tree, container.documents, container.info, container.messages, container.refresh,
                 Modifier.padding(padding),
                 storage = container.localStorage,
                 users = { session ->

@@ -1,5 +1,16 @@
 # Aitona
 
+## Architecture
+
+This product follows the architecture as outlined by the author here:
+https://github.com/barendgehrels/kotlin-everywhere-blueprint
+
+In summary
+* it is Kotlin only
+* the client side (the apps) uses Kotlin Multiplatform and can be used on Desktop, Web, Android, iOS
+* the server side (the service) uses Kotlin compiled to JS and is to be deployed on Cloudflare 
+* authentication is implemented using JWT but not using Firebase or similar
+
 ## Only English terminology
 
 This is open source and must be understandable for non-Dutch speakers. Use English terms in
@@ -24,3 +35,9 @@ in the databases. Never copy anything from there into a committed file.
   placeholders such as `https://<service-address>`.
 
 Before every commit, check the diff for any of the above.
+
+## Commits
+
+This is a private project: commits are made with the maintainer's personal git identity (the
+one git uses here by default, not the work one), and they need not be signed. Don't change
+the author, and don't put the address in a file.

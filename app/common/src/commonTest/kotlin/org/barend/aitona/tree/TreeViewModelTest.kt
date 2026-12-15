@@ -1,6 +1,7 @@
 package org.barend.aitona.tree
 
 import org.barend.aitona.person.CitationTarget
+import org.barend.aitona.person.MediaDraft
 import org.barend.aitona.person.PersonCitation
 import org.barend.aitona.person.CitationItem
 import org.barend.aitona.person.MoveCitationRequest
@@ -9,6 +10,14 @@ import org.barend.aitona.person.CitationEdit
 import org.barend.aitona.person.CitationRequest
 import org.barend.aitona.person.SourcesResponse
 import org.barend.aitona.person.SourceSummary
+import org.barend.aitona.person.SourceDetails
+import org.barend.aitona.person.SourceEdit
+import org.barend.aitona.person.SourceRepository
+import org.barend.aitona.person.RepositoriesResponse
+import org.barend.aitona.person.EventTypesResponse
+import org.barend.aitona.person.OwnEventType
+import org.barend.aitona.person.RepositoryEdit
+import org.barend.aitona.person.RepositorySummary
 import org.barend.aitona.person.allNotes
 import org.barend.aitona.person.NoteItem
 import org.barend.aitona.person.MoveNoteRequest
@@ -47,11 +56,16 @@ import org.barend.aitona.person.PersonMedia
 import org.barend.aitona.person.AddRelativeRequest
 import org.barend.aitona.person.AddRelativeResponse
 import org.barend.aitona.person.RelativeKind
+import org.barend.aitona.person.FamiliesResponse
+import org.barend.aitona.person.LinkRelativeRequest
+import org.barend.aitona.person.UnlinkRequest
+import org.barend.aitona.person.SortChildrenRequest
 import org.barend.aitona.person.DeleteIndividualRequest
 import org.barend.aitona.person.DeleteIndividualResponse
 import org.barend.aitona.foundation.PickedFile
 import org.barend.aitona.person.NoteEdit
 import org.barend.aitona.person.NoteRequest
+import org.barend.aitona.person.NoteTarget
 import org.barend.aitona.person.PersonNote
 import org.barend.aitona.person.EventEdit
 import org.barend.aitona.person.EventRequest
@@ -110,12 +124,37 @@ private class FakeTreeGateway(var result: Result<Genealogy>) : TreeGateway {
         )
     }
 
+    val linked = mutableListOf<LinkRelativeRequest>()
+
+    /** The other one becomes the father, in a new family 3 */
+    override suspend fun linkRelative(request: LinkRelativeRequest): Result<FamiliesResponse> {
+        linked += request
+        return Result.success(
+            FamiliesResponse(
+                PersonResponse(request.individual, names = listOf(PersonName(name = "Person ${request.individual}"))),
+                families = listOf(TreeFamily(3, husband = request.other, children = listOf(TreeChild(request.individual)))),
+            ),
+        )
+    }
+
+    val unlinked = mutableListOf<UnlinkRequest>()
+
+    /** The family goes */
+    override suspend fun unlink(request: UnlinkRequest): Result<FamiliesResponse> {
+        unlinked += request
+        return Result.success(
+            FamiliesResponse(PersonResponse(request.individual, names = listOf(PersonName(name = "Person ${request.individual}"))), removedFamilies = listOf(request.family)),
+        )
+    }
+
+    override suspend fun sortChildren(request: SortChildrenRequest): Result<FamiliesResponse> = Result.failure(NotImplementedError())
+
     var media = listOf(PersonMedia(50, title = "Wedding", file = "photos/wedding.jpg"))
     val addedMedia = mutableListOf<Triple<Int, String, String>>()
     val changedMedia = mutableListOf<ChangeMediaRequest>()
     val deletedMedia = mutableListOf<DeleteMediaRequest>()
 
-    override suspend fun addMedia(individual: Int, name: String, title: String, bytes: ByteArray): Result<PersonResponse> {
+    override suspend fun addMedia(individual: Int, name: String, title: String, date: String?, bytes: ByteArray): Result<PersonResponse> {
         addedMedia += Triple(individual, name, title)
         media = media + PersonMedia(51, title = title, file = "aitona/x/$name")
         return Result.success(PersonResponse(individual, media = media))
@@ -192,6 +231,40 @@ private class FakeTreeGateway(var result: Result<Genealogy>) : TreeGateway {
     val movedCitations = mutableListOf<MoveCitationRequest>()
 
     override suspend fun sources(): Result<SourcesResponse> = Result.success(SourcesResponse(sourceList))
+
+    val savedSources = mutableListOf<SourceEdit>()
+
+    override suspend fun source(id: Int): Result<SourceDetails> =
+        Result.success(SourceDetails(id, title = "Church book", repositories = listOf(SourceRepository(1, 1)), citations = 1))
+
+    /** A new source gets id 9, and is in the list from then on */
+    override suspend fun saveSource(edit: SourceEdit): Result<SourceDetails> {
+        savedSources += edit
+        val id = edit.id ?: 9
+        sourceList = sourceList.filter { it.id != id } + SourceSummary(id, edit.title.trim())
+        return Result.success(SourceDetails(id, title = edit.title.trim(), repositories = edit.repositories))
+    }
+
+    override suspend fun deleteSource(id: Int): Result<SourcesResponse> {
+        sourceList = sourceList.filter { it.id != id }
+        return Result.success(SourcesResponse(sourceList))
+    }
+
+    override suspend fun eventTypes(): Result<EventTypesResponse> =
+        Result.success(EventTypesResponse(listOf(OwnEventType("EVEN", "Graduation"))))
+
+    override suspend fun repositories(): Result<RepositoriesResponse> =
+        Result.success(RepositoriesResponse(listOf(RepositorySummary(1, "Town archive", city = "Dover", sources = 1))))
+
+    val savedRepositories = mutableListOf<RepositoryEdit>()
+
+    /** A new repository gets id 2 */
+    override suspend fun saveRepository(edit: RepositoryEdit): Result<RepositorySummary> {
+        savedRepositories += edit
+        return Result.success(RepositorySummary(edit.id ?: 2, edit.name.trim()))
+    }
+
+    override suspend fun deleteRepository(id: Int): Result<RepositoriesResponse> = Result.success(RepositoriesResponse(emptyList()))
 
     override suspend fun saveCitation(request: CitationRequest): Result<PersonResponse> {
         savedCitations += request
@@ -577,6 +650,22 @@ class TreeViewModelTest {
     }
 
     @Test
+    fun theTypesOfOnesOwnComeWithTheEditor() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        assertEquals(null, state(viewModel).eventTypes)
+        viewModel.onAction(TreeAction.AddEvent)
+        advanceUntilIdle()
+        assertEquals(listOf(OwnEventType("EVEN", "Graduation")), state(viewModel).eventTypes)
+        // A saved type of one's own is one at once
+        viewModel.onAction(TreeAction.ChangeEvent(state(viewModel).eventDraft!!.copy(code = "EVEN", type = "Anniversary")))
+        viewModel.onAction(TreeAction.SaveEvent)
+        advanceUntilIdle()
+        assertEquals(listOf("Anniversary", "Graduation"), state(viewModel).eventTypes!!.map { it.type })
+    }
+
+    @Test
     fun deleteAsksFirst() = runTest(dispatcher) {
         val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
         val viewModel = TreeViewModel(gateway, MessageStore())
@@ -591,6 +680,22 @@ class TreeViewModelTest {
         assertTrue(state(viewModel).person!!.events.isEmpty())
         // No birth any more: the tree shows none
         assertTrue("1822" !in state(viewModel).relations!!.individual.text)
+    }
+
+    @Test
+    fun aNoteForAnImageFromItsEditor() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.AddNoteTo(NoteTarget(media = 7)))
+        val draft = state(viewModel).noteDraft!!
+        assertTrue(draft.isNew)
+        assertEquals(NoteTarget(media = 7), draft.target)
+        viewModel.onAction(TreeAction.ChangeNote(draft.copy(text = "Scanned in 1990")))
+        viewModel.onAction(TreeAction.SaveNote)
+        advanceUntilIdle()
+        assertEquals(listOf(NoteRequest(1, NoteEdit(text = "Scanned in 1990", media = 7))), gateway.savedNotes)
+        assertEquals(null, state(viewModel).noteDraft)
     }
 
     @Test
@@ -660,6 +765,66 @@ class TreeViewModelTest {
         assertEquals(listOf(MoveCitationRequest(1, 40, up = false, event = 7)), gateway.movedCitations)
     }
 
+    @Test
+    fun aNewSourceWithANewRepositoryIsCited() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.AddCitation)
+        viewModel.onAction(TreeAction.NewSource)
+        advanceUntilIdle()
+        assertEquals(listOf("Town archive"), state(viewModel).repositories!!.map { it.name })
+        val draft = state(viewModel).sourceDraft!!.copy(title = "Census 1851").addRepository()
+        viewModel.onAction(TreeAction.ChangeSource(draft))
+        assertTrue(state(viewModel).sourceDraft!!.problem != null)   // the row has no repository yet
+
+        // A new repository for that row
+        val row = draft.repositories.single().key
+        viewModel.onAction(TreeAction.NewRepository(row))
+        viewModel.onAction(TreeAction.ChangeRepository(state(viewModel).repositoryDraft!!.copy(name = "State archive ")))
+        viewModel.onAction(TreeAction.SaveRepository)
+        advanceUntilIdle()
+        assertEquals(listOf(RepositoryEdit(name = "State archive ")), gateway.savedRepositories)
+        assertEquals(null, state(viewModel).repositoryDraft)
+        assertEquals(listOf("State archive", "Town archive"), state(viewModel).repositories!!.map { it.name })
+        assertEquals(2, state(viewModel).sourceDraft!!.repositories.single().repository.repository)
+
+        // Saved: the new citation cites it
+        viewModel.onAction(TreeAction.SaveSource)
+        advanceUntilIdle()
+        assertEquals(listOf(SourceEdit(title = "Census 1851", repositories = listOf(SourceRepository(repository = 2)))), gateway.savedSources)
+        assertEquals(null, state(viewModel).sourceDraft)
+        assertEquals(9, state(viewModel).citationDraft!!.source)
+        assertEquals("Census 1851", state(viewModel).citationDraft!!.sourceTitle)
+        assertEquals(listOf("Church book", "Census 1851"), state(viewModel).sources!!.map { it.title })
+
+        // Copied, and pasted in another new citation
+        viewModel.onAction(TreeAction.ChangeCitation(state(viewModel).citationDraft!!.copy(page = "p. 3", role = "WITN")))
+        viewModel.onAction(TreeAction.CopyCitation)
+        viewModel.onAction(TreeAction.CancelCitation)
+        viewModel.onAction(TreeAction.AddCitation)
+        viewModel.onAction(TreeAction.PasteCitation)
+        val pasted = state(viewModel).citationDraft!!
+        assertEquals(listOf(9, "Census 1851", "p. 3", "WITN"), listOf(pasted.source, pasted.sourceTitle, pasted.page, pasted.role))
+    }
+
+    @Test
+    fun aCitedSourceCannotBeDeleted() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.EditSource(1))
+        advanceUntilIdle()
+        val draft = state(viewModel).sourceDraft!!
+        assertFalse(draft.canDelete)
+        assertFalse(draft.isChanged)
+        viewModel.onAction(TreeAction.DeleteSource)
+        assertFalse(state(viewModel).sourceDraft!!.confirmingDelete)
+        // Nor a repository a source names
+        viewModel.onAction(TreeAction.EditRepository(1))
+        assertFalse(state(viewModel).repositoryDraft!!.canDelete)
+    }
+
     private fun noteItem(viewModel: TreeViewModel, id: Int): NoteItem = allNotes(state(viewModel).person!!).first { it.note.id == id }
 
     @Test
@@ -705,6 +870,27 @@ class TreeViewModelTest {
     }
 
     @Test
+    fun renameAndRemoveAnImageInItsViewer() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        gateway.media = listOf(PersonMedia(50, title = "Wedding", people = listOf(MediaPerson(1))), PersonMedia(51, title = "Opa"))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.ShowImage(50))
+
+        viewModel.onAction(TreeAction.SaveImage(MediaDraft(1, 50, "wedding.jpg", title = "  Our wedding ")))
+        advanceUntilIdle()
+        assertEquals(listOf(ChangeMediaRequest(1, 50, "Our wedding")), gateway.changedMedia)
+        assertEquals(50, state(viewModel).imageView!!.media)          // the viewer stays open
+        assertEquals("Our wedding", state(viewModel).person!!.media.first { it.id == 50 }.title)
+
+        viewModel.onAction(TreeAction.RemoveImage)
+        advanceUntilIdle()
+        assertEquals(listOf(DeleteMediaRequest(1, 50)), gateway.deletedMedia)
+        assertEquals(null, state(viewModel).imageView)                // and closes when the image is gone
+        assertEquals(listOf(51), state(viewModel).person!!.media.map { it.id })
+    }
+
+    @Test
     fun addAFather() = runTest(dispatcher) {
         val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
         val messages = MessageStore()
@@ -742,6 +928,40 @@ class TreeViewModelTest {
         assertFalse(relations.canAddFather)
         assertTrue(relations.canAddMother)
         assertTrue(state(viewModel).rows.any { it.individualId == 4 })
+    }
+
+    @Test
+    fun linkAndUnlink() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore())
+        advanceUntilIdle()
+        viewModel.onAction(TreeAction.Reveal(3))
+        advanceUntilIdle()
+        assertEquals(mapOf(1 to listOf("Robert Eugene Williams", "Mary Ann Wilson"), 2 to listOf("Robert Eugene Williams")), state(viewModel).relations!!.childFamilies)
+
+        // Robert as father: found by the search (not Joe himself), then his families to choose from
+        viewModel.onAction(TreeAction.LinkRelative(RelativeKind.FATHER))
+        viewModel.onAction(TreeAction.SearchLink("williams"))
+        assertEquals(listOf(1), state(viewModel).linkDraft!!.results!!.map { it.id })
+        viewModel.onAction(TreeAction.ChooseLink(state(viewModel).linkDraft!!.results!!.first()))
+        val draft = state(viewModel).linkDraft!!
+        assertEquals(listOf(null, 1, 2), draft.familyOptions)
+        assertEquals(mapOf(1 to "Mary Ann Wilson"), draft.partnerOfFamily)
+        viewModel.onAction(TreeAction.SaveLink)
+        advanceUntilIdle()
+        assertEquals(listOf(LinkRelativeRequest(3, RelativeKind.FATHER, 1)), gateway.linked)
+        assertEquals(null, state(viewModel).linkDraft)
+        assertTrue(3 in state(viewModel).relations!!.childFamilies)
+
+        // Out of the adoptive family, after a confirmation: the family goes from the tree
+        viewModel.onAction(TreeAction.Unlink(2))
+        assertEquals(2, state(viewModel).unlinkConfirmation!!.family)
+        viewModel.onAction(TreeAction.ConfirmUnlink)
+        advanceUntilIdle()
+        assertEquals(listOf(UnlinkRequest(3, 2)), gateway.unlinked)
+        assertEquals(null, state(viewModel).unlinkConfirmation)
+        assertFalse(2 in state(viewModel).relations!!.childFamilies)
+        assertEquals(3, state(viewModel).selectedRow!!.individualId)
     }
 
     @Test

@@ -1,6 +1,8 @@
 package org.barend.aitona.tree
 
+import org.barend.aitona.person.PersonResponse
 import org.barend.aitona.person.displayName
+import org.barend.aitona.person.USE_TREE
 import org.barend.aitona.person.isLeftOutOf
 import org.barend.aitona.person.isUsedIn
 import org.barend.aitona.person.parseUseIn
@@ -37,6 +39,31 @@ class Genealogy(private val response: TreeResponse) {
     fun withLifetime(id: Int, birth: TreeEvent?, death: TreeEvent?): Genealogy = Genealogy(
         response.copy(individuals = response.individuals.map { if (it.id == id) it.copy(birth = birth, death = death) else it }),
     )
+
+    /**
+     * The same tree with the marriages and divorces of the families in which [person] is a
+     * partner, as their events are in [person] now (after an edit of an event)
+     */
+    fun withFamilyEventsOf(person: PersonResponse): Genealogy {
+        val changed = partnerFamilyIds(person.id).mapNotNull { id ->
+            family(id)?.let { family ->
+                family.copy(
+                    marriages = familyEventsOf(person, id, "MARR"),
+                    divorces = familyEventsOf(person, id, "DIV"),
+                )
+            }
+        }
+        return withFamilies(changed)
+    }
+
+    private fun familyEventsOf(person: PersonResponse, family: Int, code: String): List<TreeEvent> =
+        person.events.filter { it.family == family && it.code == code && !it.wrong }
+            .map { TreeEvent(it.date, it.sortDate, it.place) }
+
+    /** The same tree, with another sex for [id] (after an edit) */
+    fun withSex(id: Int, sex: String?): Genealogy =
+        if (this[id]?.sex == sex) this
+        else Genealogy(response.copy(individuals = response.individuals.map { if (it.id == id) it.copy(sex = sex) else it }))
 
     /** The same tree, with another portrait for [id] (after an edit) */
     fun withPortrait(id: Int, portrait: TreePortrait?): Genealogy =
@@ -87,6 +114,21 @@ class Genealogy(private val response: TreeResponse) {
             ),
         )
     }
+
+    /** The same tree with the [changed] families (new ones added) and without the [removed] ones (after linking or unlinking) */
+    fun withFamilies(changed: List<TreeFamily>, removed: List<Int> = emptyList()): Genealogy {
+        val byId = changed.associateBy { it.id }
+        val known = response.families.map { it.id }.toSet()
+        return Genealogy(
+            response.copy(
+                families = response.families.filter { it.id !in removed }.map { byId[it.id] ?: it } +
+                    changed.filter { it.id !in known && it.id !in removed },
+            ),
+        )
+    }
+
+    /** The ids of the families in which [id] is a child, the natural ones first */
+    fun childFamilyIds(id: Int): List<Int> = childFamilies[id].orEmpty().map { (f, _) -> f.id }
 
     fun family(id: Int): TreeFamily? = families.firstOrNull { it.id == id }
 
@@ -195,7 +237,9 @@ class Genealogy(private val response: TreeResponse) {
      * individual without parents with the most descendants (male descendants and then being male
      * decide a tie). Sorted by number of descendants (most first), then by surname and name.
      */
-    val roots: List<Int> by lazy {
+    val roots: List<Int> by lazy { allRoots.filter { !isLeftOutOfTree(it) } }
+
+    private val allRoots: List<Int> by lazy {
         val rank = compareBy<Int>(
             { descendants(it).count },
             { descendants(it).males },
@@ -212,10 +256,20 @@ class Genealogy(private val response: TreeResponse) {
      * Everyone else without parents, shown apart under "Spouses": married into the tree, or the
      * ancestor of a smaller branch. Sorted by surname and name.
      */
-    val spouses: List<Int> by lazy {
-        val rootSet = roots.toSet()
+    val spouses: List<Int> by lazy { allSpouses.filter { !isLeftOutOfTree(it) } }
+
+    private val allSpouses: List<Int> by lazy {
+        val rootSet = allRoots.toSet()
         individuals.keys.filter { it !in rootSet && !hasParents(it) }.sortedWith(byName)
     }
+
+    /**
+     * The roots and spouses left out of the tree ("-tree": someone not linked, not sure of), in a
+     * group of their own at the end. Sorted by surname and name.
+     */
+    val leftOutOfTree: List<Int> by lazy { (allRoots + allSpouses).filter { isLeftOutOfTree(it) }.sortedWith(byName) }
+
+    private fun isLeftOutOfTree(id: Int): Boolean = parseUseIn(individuals[id]?.useIn).isLeftOutOf(USE_TREE)
 
     private val byName: Comparator<Int> = compareBy<Int>(
         { displayName(individuals[it]?.surname.orEmpty()).lowercase() },

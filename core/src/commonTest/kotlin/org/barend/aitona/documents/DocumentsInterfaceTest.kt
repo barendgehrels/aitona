@@ -54,10 +54,10 @@ class DocumentsInterfaceTest {
     )
 
     @Test
-    fun foldersInTheirOrderDocumentsNewestFirst() {
+    fun foldersAndDocumentsInTheOrderOfTheIndex() {
         val shown = shownIndex(index)
         assertEquals(listOf("newsletters", "graves"), shown.folders.map { it.folder })
-        assertEquals(listOf("new.pdf", "old.pdf", "undated.pdf"), shown.folders[0].documents.map { it.file })
+        assertEquals(listOf("old.pdf", "undated.pdf", "new.pdf"), shown.folders[0].documents.map { it.file })
         assertEquals("Graves", shown.folders[1].title)
     }
 

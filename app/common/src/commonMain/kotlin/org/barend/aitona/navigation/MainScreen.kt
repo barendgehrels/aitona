@@ -23,6 +23,7 @@ import org.barend.aitona.foundation.MessageStore
 import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.foundation.Session
 import org.barend.aitona.foundation.SessionStore
+import org.barend.aitona.info.InfoGateway
 import org.barend.aitona.info.InfoScreen
 import org.barend.aitona.settings.SettingsScreen
 import org.barend.aitona.tree.TreeGateway
@@ -44,6 +45,7 @@ fun MainScreen(
     accounts: AccountGateway,
     gateway: TreeGateway,
     documents: DocumentsGateway,
+    info: InfoGateway,
     messages: MessageStore,
     /** The Reload of the settings, also for the tree */
     refresh: RefreshSignal,
@@ -95,7 +97,7 @@ fun MainScreen(
                     Destination.Tree -> tree(current, contentModifier)
                     Destination.Charts -> ChartsScreen(treeViewModel(gateway, messages, "tree:${current.email}", refresh, storage), contentModifier)
                     Destination.Documents -> DocumentsScreen(documents, messages, contentModifier, key = "documents:${current.email}", refresh = refresh)
-                    Destination.Info -> InfoScreen(contentModifier)
+                    Destination.Info -> InfoScreen(info, messages, contentModifier, key = "info:${current.email}", refresh = refresh)
                     Destination.Settings ->
                         if (isPublic) {
                             SettingsScreen(

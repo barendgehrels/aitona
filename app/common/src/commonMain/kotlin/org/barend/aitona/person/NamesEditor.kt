@@ -1,6 +1,7 @@
 package org.barend.aitona.person
 
 import org.barend.aitona.resources.Res
+import org.barend.aitona.resources.nav_tree
 import org.barend.aitona.resources.name_type_none
 import org.barend.aitona.resources.label_name_type
 import androidx.compose.runtime.setValue
@@ -16,6 +17,14 @@ import org.barend.aitona.resources.button_remove
 import org.barend.aitona.resources.names_title
 import org.barend.aitona.resources.names_underscore
 import org.barend.aitona.resources.names_add
+import org.barend.aitona.resources.record_title
+import org.barend.aitona.resources.label_sex
+import org.barend.aitona.resources.label_xref
+import org.barend.aitona.resources.label_restriction
+import org.barend.aitona.resources.restriction_none
+import org.barend.aitona.resources.restriction_confidential
+import org.barend.aitona.resources.restriction_locked
+import org.barend.aitona.resources.restriction_privacy
 import org.barend.aitona.resources.refns_title
 import org.barend.aitona.resources.label_refn
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +88,8 @@ fun NamesEditor(
     onChange: (NamesDraft) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
+    /** The note icon of each name stored already */
+    notes: NoteAccess? = null,
 ) {
     Dialog(onDismissRequest = { if (!isSaving) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 820.dp)) {
@@ -87,14 +98,14 @@ fun NamesEditor(
                 Text(stringResource(Res.string.names_underscore), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((index, name) in draft.names.withIndex()) {
-                        NameRow(index, name, draft, onChange, enabled = !isSaving)
+                        NameRow(index, name, draft, onChange, enabled = !isSaving, notes = notes)
                     }
                     TextButton(onClick = { onChange(draft.add()) }, enabled = !isSaving) {
                         Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(stringResource(Res.string.names_add), Modifier.padding(start = 4.dp))
                     }
                     ChartChoice(
-                        stringResource(Res.string.names_shown_in), enabled = !isSaving,
+                        stringResource(Res.string.names_shown_in), enabled = !isSaving, outputs = TREE_AND_CHART_LABELS,
                         isChecked = { !draft.useIn.isLeftOutOf(it) }, onCheck = { output, shown -> onChange(draft.show(output, shown)) },
                     )
                     HorizontalDivider()
@@ -104,6 +115,8 @@ fun NamesEditor(
                         Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(stringResource(Res.string.label_refn), Modifier.padding(start = 4.dp))
                     }
+                    HorizontalDivider()
+                    RecordFields(draft, onChange, enabled = !isSaving)
                 }
                 draft.problem?.let { Text(it.text(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (draft.removedCitations > 0) {
@@ -124,7 +137,7 @@ fun NamesEditor(
 }
 
 @Composable
-private fun NameRow(index: Int, name: DraftName, draft: NamesDraft, onChange: (NamesDraft) -> Unit, enabled: Boolean) {
+private fun NameRow(index: Int, name: DraftName, draft: NamesDraft, onChange: (NamesDraft) -> Unit, enabled: Boolean, notes: NoteAccess?) {
     Column {
         val label = if (index == 0) stringResource(Res.string.names_main) else stringResource(Res.string.names_number, index + 1)
         val sources = if (name.citations == 0) ""
@@ -154,6 +167,10 @@ private fun NameRow(index: Int, name: DraftName, draft: NamesDraft, onChange: (N
                 Icon(AppIcons.Delete, contentDescription = stringResource(Res.string.button_remove))
             }
         }
+        WrongCheck(
+            name.wrong, enabled,
+            notes = notes?.let { access -> { NoteButton(access, name.id?.let { NoteTarget(name = it) }, enabled) } },
+        ) { onChange(draft.markWrong(name.key, it)) }
         if (draft.names.size > 1) {
             ChartChoice(
                 stringResource(Res.string.names_chart_name), enabled,
@@ -167,12 +184,21 @@ private fun NameRow(index: Int, name: DraftName, draft: NamesDraft, onChange: (N
 private val CHART_LABELS: List<Pair<String, StringResource>> =
     listOf(USE_FAN to Res.string.charts_fan, USE_ANCESTORS to Res.string.charts_pedigree, USE_FAMILY to Res.string.charts_family)
 
-/** A check per chart, after [label] */
+/** The tree (unchecked: at the end, under "Left out"), then the charts: where an individual is shown */
+private val TREE_AND_CHART_LABELS: List<Pair<String, StringResource>> = listOf(USE_TREE to Res.string.nav_tree) + CHART_LABELS
+
+/** A check per output ([outputs]: the charts), after [label] */
 @Composable
-private fun ChartChoice(label: String, enabled: Boolean, isChecked: (String) -> Boolean, onCheck: (String, Boolean) -> Unit) {
+private fun ChartChoice(
+    label: String,
+    enabled: Boolean,
+    isChecked: (String) -> Boolean,
+    onCheck: (String, Boolean) -> Unit,
+    outputs: List<Pair<String, StringResource>> = CHART_LABELS,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-        for ((output, chart) in CHART_LABELS) {
+        for ((output, chart) in outputs) {
             val checked = isChecked(output)
             FilterChip(
                 selected = checked, onClick = { onCheck(output, !checked) }, enabled = enabled,
@@ -181,6 +207,57 @@ private fun ChartChoice(label: String, enabled: Boolean, isChecked: (String) -> 
             )
         }
     }
+}
+
+/** The individual's own fields: sex, GEDCOM id, restriction, and the record numbers */
+@Composable
+private fun RecordFields(draft: NamesDraft, onChange: (NamesDraft) -> Unit, enabled: Boolean) {
+    val record = draft.record
+    fun change(block: (IndividualRecordEdit) -> IndividualRecordEdit) = onChange(draft.changeRecord(block))
+    Text(stringResource(Res.string.record_title), style = MaterialTheme.typography.titleSmall)
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Choice(
+            label = stringResource(Res.string.label_sex),
+            selected = stringResource(sexLabel(record.sex)),
+            options = listOf("M", "F", "U"),
+            text = { stringResource(sexLabel(it)) },
+            onSelect = { sex -> change { it.copy(sex = sex) } },
+            enabled = enabled,
+        )
+        Choice(
+            label = stringResource(Res.string.label_restriction),
+            selected = stringResource(restrictionLabel(record.resn)),
+            options = listOf("") + RESTRICTIONS,
+            text = { stringResource(restrictionLabel(it)) },
+            onSelect = { resn -> change { it.copy(resn = resn) } },
+            enabled = enabled,
+        )
+        OutlinedTextField(
+            record.xrefId, { value -> change { it.copy(xrefId = value) } },
+            label = { Text(stringResource(Res.string.label_xref)) }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            record.rin, { value -> change { it.copy(rin = value) } },
+            label = { Text("RIN") }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            record.rfn, { value -> change { it.copy(rfn = value) } },
+            label = { Text("RFN") }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            record.afn, { value -> change { it.copy(afn = value) } },
+            label = { Text("AFN") }, singleLine = true, enabled = enabled, modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private fun restrictionLabel(resn: String): StringResource = when (resn) {
+    "confidential" -> Res.string.restriction_confidential
+    "locked" -> Res.string.restriction_locked
+    "privacy" -> Res.string.restriction_privacy
+    else -> Res.string.restriction_none
 }
 
 /** One user reference: its value and whose it is (its type) */
