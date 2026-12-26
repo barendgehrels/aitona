@@ -51,9 +51,10 @@ class ImportedDatabase {
      * Leaves out what refers to a record that isn't there (a reference to an XREF not in the
      * file), as the foreign keys would refuse it: a row that refers to it goes, or for a SET NULL
      * reference only the value. A table comes after the ones it refers to, so one pass is enough.
-     * Returns how many rows went.
+     * [isMissing]: whether a referenced record (of the table, with that id) is missing; by default
+     * it is not in this database. Returns how many rows went.
      */
-    fun removeDangling(): Int {
+    fun removeDangling(isMissing: ((table: String, id: Any?) -> Boolean)? = null): Int {
         var removed = 0
         // A table's ids, once the tables before it are done (it doesn't change after that)
         val ids = HashMap<String, Set<Any?>>()
@@ -66,9 +67,9 @@ class ImportedDatabase {
                 table.references.any { column ->
                     val reference = column.references!!
                     val value = row[column.name] ?: return@any false
-                    val exists = value in idsOf(reference.table)
-                    if (!exists && reference.onDelete == OnDelete.SET_NULL) row[column.name] = null
-                    !exists && reference.onDelete != OnDelete.SET_NULL
+                    val missing = isMissing?.invoke(reference.table, value) ?: (value !in idsOf(reference.table))
+                    if (missing && reference.onDelete == OnDelete.SET_NULL) row[column.name] = null
+                    missing && reference.onDelete != OnDelete.SET_NULL
                 }
             }
             removed += before - list.size

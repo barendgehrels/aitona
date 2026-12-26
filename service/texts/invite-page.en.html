@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Welcome – {site}</title>
+<style>
+body { font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; background: #f4f1ea; color: #222; }
+header { background: #2f5d50; color: #fff; padding: .8em 1.5em; font-weight: 600; }
+main { max-width: 26em; margin: 3em auto; padding: 2em; background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+h1 { font-size: 1.4em; margin-top: 0; }
+label { display: block; margin-top: 1em; font-weight: 600; }
+input { width: 100%; box-sizing: border-box; padding: .5em; font-size: 1em; border: 1px solid #999; border-radius: 4px; }
+button { margin-top: 1.5em; padding: .6em 1.2em; font-size: 1em; background: #2f5d50; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+.rules { color: #555; font-size: .9em; }
+.error { color: #a02020; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>{site}</header>
+<main>
+<h1>Welcome</h1>
+<p id="message">One moment…</p>
+<form id="form" hidden>
+  <p class="rules">At least {min} characters. Any character is allowed, also spaces: a sentence as password is good.</p>
+  <input type="email" id="username" autocomplete="username" hidden>
+  <label for="password">Password</label>
+  <input type="password" id="password" autocomplete="new-password" required minlength="{min}" maxlength="{max}">
+  <label for="repeat">Once more</label>
+  <input type="password" id="repeat" autocomplete="new-password" required>
+  <p id="error" class="error" role="alert"></p>
+  <button id="save" type="submit">Save password</button>
+</form>
+<p id="app" hidden><a id="app-link" href="#">To the app</a></p>
+</main>
+<div hidden>
+<span data-text="dear">Dear {name}.</span>
+<span data-text="invited_you">{inviter} invited you.</span>
+<span data-text="whoever_invited">whoever invited you</span>
+<span data-text="intro">Choose your password for {site}. Then you log in with {email} and this password.</span>
+<span data-text="done">Welcome! Your password is saved. You can now log in to the app.</span>
+<span data-text="dead">This link no longer works: it was used already, or it expired. Ask {inviter} to invite you again.</span>
+<span data-text="too_short">The password is too short: at least {min} characters.</span>
+<span data-text="too_long">The password is too long.</span>
+<span data-text="too_common">This password is too simple. Choose another one, for example a short sentence.</span>
+<span data-text="too_many">Too many attempts. Try again in a minute.</span>
+<span data-text="not_equal">The two passwords are not the same.</span>
+<span data-text="wrong">Something went wrong. Try again later.</span>
+<span data-text="unreachable">The server cannot be reached. Try again later.</span>
+</div>
+{script}
+</body>
+</html>

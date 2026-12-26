@@ -51,7 +51,8 @@ object AgeCode {
 
 data class GedcomAge(val code: Int = AgeCode.NONE, val year: Int = 0, val month: Int = 0, val day: Int = 0)
 
-internal val GEDCOM_MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+/** The English GEDCOM month abbreviations, "JAN" to "DEC" */
+val GEDCOM_MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 private val GEDCOM_MONTHS_FRENCH =
     listOf("VEND", "BRUM", "FRIM", "NIVO", "PLUV", "VENT", "GERM", "FLOR", "PRAI", "MESS", "THER", "FRUC", "COMP")
 private val GEDCOM_MONTHS_HEBREW =
@@ -97,9 +98,25 @@ private fun parseYear(input: String): Pair<Int, Boolean>? {
     return if (v in 0..9999) v to bc else null
 }
 
-/** Year only, month year, or day month year. */
-private fun parseSimpleDate(part: String): SimpleDate {
+/**
+ * Year only, month year, or day month year. [sameYearAs]: the other date of a range, which gives
+ * the year (and B.C.) of a day month without one: "BET 15 JUN AND 28 SEP 1592" is in 1592.
+ */
+private fun parseSimpleDate(part: String, sameYearAs: SimpleDate? = null): SimpleDate {
     val list = splitWords(part)
+    if (sameYearAs != null && sameYearAs.hasDate) {
+        val year = sameYearAs.year
+        when (list.size) {
+            1 -> parseMonth(list[0])?.let { m -> return SimpleDate(true, sameYearAs.bc, 0, m, year) }
+            2 -> {
+                val m = parseMonth(list[1])
+                val d = list[0].toIntOrNull()
+                if (m != null && d != null && d > 0 && d <= daysInMonth(m, year)) {
+                    return SimpleDate(true, sameYearAs.bc, d, m, year)
+                }
+            }
+        }
+    }
     when (list.size) {
         1 -> parseYear(list[0])?.let { (y, bc) -> return SimpleDate(true, bc, 0, 0, y) }
         2 -> {
@@ -195,8 +212,8 @@ fun parseGedcomDate(input: String): GedcomDate {
             len = 1
         }
         if (p >= 0) {
-            date = parseSimpleDate(s.substring(0, p))
             date2 = parseSimpleDate(s.substring(p + len))
+            date = parseSimpleDate(s.substring(0, p), sameYearAs = date2)
         }
     }
 

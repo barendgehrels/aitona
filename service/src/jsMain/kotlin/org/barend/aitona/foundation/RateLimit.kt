@@ -4,7 +4,7 @@ import kotlinx.coroutines.await
 import org.barend.aitona.cloudflare.RateLimiter
 import org.barend.aitona.cloudflare.rateLimitOptions
 
-/** Over the limit is a 429; a missing binding is a 503, not a pass. */
+/** Over the limit is a 429; a missing binding is a 503. */
 suspend fun requireWithinLimit(limiter: RateLimiter?, name: String, key: String) {
     if (limiter == null) {
         console.error("Missing binding $name")

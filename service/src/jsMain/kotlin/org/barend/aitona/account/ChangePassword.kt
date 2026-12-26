@@ -18,8 +18,8 @@ import web.http.Response
  */
 suspend fun handleChangePassword(call: Call): Response {
     val user = requireUser(call)
-    // The current password can be guessed here too: LOGIN_LIMITER per user (not by address,
-    // which anyone can use up), and the same count of wrong passwords and lock as /login
+    // To avoid guessing the current password: LOGIN_LIMITER per user,
+    // and the same count of wrong passwords and lock as /login
     requireWithinLimit(call.env.LOGIN_LIMITER, "LOGIN_LIMITER", "user:${user.id}")
     val body = call.decodeBody<ChangePasswordRequest>()
     val db = requireDb(call.env)

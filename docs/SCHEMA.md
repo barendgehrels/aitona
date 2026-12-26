@@ -1,23 +1,35 @@
-# The database schema: autoincrement and cascaded deletes
+# The database schema
 
-The schema stays what it is: GEDCOM-based, with the table and column names of the Access
-database of 2000 (`gc_INDI`, `link_INDI_FAM`, `gcSURN`). What changes is that the database
-itself keeps the data consistent, so that a delete by hand (the D1 explorer, `sqlite3`) leaves
-no broken rows, and the service doesn't need to know everything that hangs from a record.
+The schema is GEDCOM-based, with the table and column names reflecting GEDCOM names
+(`gc_INDI`, `link_INDI_FAM`, `gcSURN`).
 
-There is no remote D1 yet, and a local one is made again in a minute. So there is no
-conversion: one clean migration, `0001_schema.sql`; the old ones move to
-`service/migrations_v1/`, where wrangler doesn't apply them.
+The image below shows the basics of the datamodel:
 
-## What changes
+![](images/schema.webp)
 
-1. **`id INTEGER PRIMARY KEY AUTOINCREMENT`** in every table. Without it SQLite gives a new
-   row the highest id plus one, so after deleting the last individual the next new one gets
-   its id, and its XREF (`@I12@`). With it an id is never handed out twice
+Where, as in GEDCOM:
+
+* `INDI` means **Individual**. Every family member is an **individual** (and can have several names and be part of several families)
+* `FAM` means **Family**. A married couple share one family, where one is husband and the other one is wife (same-sex marriages are also supported). Their children will also be part of that family. A second marriage results in a second family (possibly with children). A married child will get its own family, and so on.
+* `NAME` means **Name** obviously, and can contain one or more names per individual
+* `EVEN` means **Event** and contains births, deaths, marriages, etc, accompanied by their dates and places, if any
+* `NOTE` means **Note**, it can be attached to many other tables (`INDI`, `NAME`, `EVEN`, `FAM`, etc)
+* `OBJE` means **Object**, it contains media (images, ...) and can also be attached to individuals, families, events, sources, ...
+  
+and these tables are often linked together:
+
+* `link_INDI_FAM` links one or more individuals into a family as described above
+* `link_INDI_OBJ` links an individual to an image or another object. One object can be shared between individuals: more people might be visible on one photograph.
+
+There are more tables: about citations, sources, references, and so on. They are not visualized here to keep the picture clean, but they follow the same principles.
+
+## Details
+
+1. **`id INTEGER PRIMARY KEY AUTOINCREMENT`** in every table, such that an id is never handed out twice
    (`sqlite_sequence` keeps the highest ever).
 
 2. **Foreign keys.** D1 enforces them (so do the tests, on Node's SQLite, and the CLI, with
-   `PRAGMA foreign_keys = ON`). The `sqlite3` shell doesn't by default: start with
+   `PRAGMA foreign_keys = ON`). The `sqlite3` shell doesn't enforce them by default: start with
    `PRAGMA foreign_keys = ON;` (or put it in `~/.sqliterc`), else a delete doesn't cascade. Every column that refers to a record gets `REFERENCES`:
 
    | Column | Refers to | On delete |
@@ -61,21 +73,19 @@ conversion: one clean migration, `0001_schema.sql`; the old ones move to
    can be shared (a GEDCOM NOTE or OBJE record), so it has no trigger: when its last link
    goes, it stays, unused. That does no harm. The service removes those without an XREF
    (inline ones, that nothing can refer to again) after each of its deletes; a delete by hand
-   leaves them, and `gedcom-import --check` lists them. Unused records with an XREF stay
+   leaves them, and `gedcom-cli --check` lists them. Unused records with an XREF stay
    anyway: they can be used again.
 
 5. **`ai_users.indi_id`**, nullable: the individual a user is, so that later a user can edit
    themselves (and maybe not others). A full import, which replaces all records, sets it to
    NULL again.
 
-6. **The program's own tables are called `ai_`** (for Aitona), no longer `gnlg_` (for
-   Genealogio, the Delphi version): `ai_users`, `ai_sessions`, `ai_password_tokens`,
+6. **The program's own tables are called `ai_`** (for Aitona): `ai_users`, `ai_sessions`, `ai_password_tokens`,
    `ai_media`, and the new `ai_arrow`.
 
-7. **`ai_arrow`**: an arrow on an image to an individual on it, as `gnlg_arrow` in the Delphi
-   version: at most one per individual per image (unique on `obje_id, indi_id`). `pos_x` and
-   `pos_y` are relative to the width and height of the image (0 to 1), where Delphi stored
-   pixels. An arrow goes when its individual or image goes, and when the individual is no
+7. **`ai_arrow`**: an arrow on an image to an individual on it: at most one per individual per image (unique on `obje_id, indi_id`). `pos_x` and
+   `pos_y` are relative to the width and height of the image (0 to 1).
+   An arrow goes when its individual or image goes, and when the individual is no
    longer linked to the image (a trigger on `link_INDI_OBJE`); so a full import, which
    replaces all records, removes all arrows (GEDCOM has no place for them).
 
@@ -99,33 +109,6 @@ unused inline notes and objects. Deleting a note, image or name becomes one `DEL
 - **Order of the inserts:** records before what refers to them, and link tables last. The
   deletes of a full import go the other way round.
 - **References to records not in the file** (`1 FAMC @F99@` without `0 @F99@ FAM`) can't be
-  stored: a full import leaves them out, with a message. An additions import refuses them, as
-  it does now.
-- **New ids:** a new individual or family no longer gets `max(id) + 1` from the service: the
-  database hands out the id, and the XREF follows from it. An additions import takes
-  `sqlite_sequence` into account as well.
-- `gedcom-import --check` should find nothing but unused notes and objects.
-
-## Later migrations
-
-A migration that is applied never changes, so later tables and columns come in a new one: a
-column says in which (`Column.since` in `Schema.kt`), and is added with `ALTER TABLE ADD COLUMN`,
-after the common columns `mark_tag` and `gcCHAN`.
-
-- **`0002_types_and_order.sql`**:
-  - `gc_NAME.gcTYPE`: GEDCOM `NAME.TYPE` (`birth`, `aka`, `immigrant`, `maiden`, `married`, or a
-    value of one's own).
-  - `seq` in every link table of notes and citations (`link_*_NOTE`, `link_*_CIT`): their order
-    per owner, from 1. The migration fills it in the order of `id`, the importer in the order
-    of the file; the queries and the GEDCOM export follow it.
-  - `ai_users.language`: the language of a user's emails (`en`, `nl`, …), chosen in the invite;
-    empty means English.
-  - `ai_upload_tokens`: a new table, the upload tokens of the CLI (`docs/ACCOUNTS-PLAN.md`): one
-    per user, as a hash, with `created_at` and `expires_at`; deleted with their user.
-- **`0005_edit_history.sql`**: `ai_edit_history`, who changed what and when, instead of one
-  `mark_tag` per record (README.md, "Edit history").
-- **`0006_login_failures.sql`**: `ai_users.failed_logins` and `locked_until`, the lock after too
-  many wrong passwords (`docs/ACCOUNTS-PLAN.md`, "Rate limits").
-- **`0007_login_failures_per_network.sql`**: `ai_login_failures`, the same lock per user *and*
-  network, so that someone guessing can't lock the member out; the two columns of 0006 are
-  dropped again. A column that a later migration drops says so in `Schema.kt` (`droppedIn`).
+  stored: a full import leaves them out, with a message.
+- **New ids:** the database provides the new id, and the XREF follows from it.
+- `gedcom-cli --check` should find nothing but unused notes and objects.

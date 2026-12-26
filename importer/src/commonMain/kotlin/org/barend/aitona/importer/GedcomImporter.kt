@@ -7,6 +7,8 @@ import org.barend.aitona.gedcom.daysInMonth
 import org.barend.aitona.gedcom.gedcomDateToSortDate
 import org.barend.aitona.gedcom.parseAge
 import org.barend.aitona.gedcom.parseGedcomDate
+import org.barend.aitona.person.FAMILY_EVENT_CODES
+import org.barend.aitona.person.INDIVIDUAL_EVENT_CODES
 import org.barend.aitona.importer.Schema as S
 
 internal const val LINE = "Line"
@@ -36,7 +38,7 @@ class ImportResult(
     val counts: GedcomCounts,
     /** Warnings and unsupported tags, for the user. */
     val messages: List<String>,
-    /** Why the result must not be written (additions only): an unknown XREF, an import done before */
+    /** Why the result must not be written (additions only): an import done before */
     val errors: List<String> = emptyList(),
     /** Additions: the XREF in the file of each new individual and family, and the XREF it got */
     val newXrefs: Map<String, String> = emptyMap(),
@@ -120,7 +122,7 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
         }
         interpret()
         deferred.forEach { it() }
-        if (base != null) checkReferences() else leaveOutUnknownReferences()
+        leaveOutUnknownReferences()
         numberLinks()
         return ImportResult(db, read.counts, messages.toList(), errors.toList(), newXrefs.toMap())
     }
@@ -138,20 +140,23 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
         }
     }
 
-    /** Additions: every XREF must be a record of the file or of the database */
-    private fun checkReferences() {
-        for ((kind, ids) in listOf(
-            "individual" to indiIds, "family" to familyIds, "source" to sourceIds,
-            "note" to noteIds, "object" to objectIds, "repository" to repositoryIds,
-        )) {
-            ids.undefinedXrefs().forEach { errors.add("Unknown $kind $it: not in the file, nor in the database") }
-        }
-    }
-
-    /** A full import: references to records that are not in the file can't be stored, so they go */
+    /**
+     * References to records that are neither in the file nor in the database can't be stored: they
+     * are left out, with a message. An addition has only its own rows in [db]: there, only the
+     * references to the unknown records go, not those to the records of the database.
+     */
     private fun leaveOutUnknownReferences() {
-        val unknown = listOf(indiIds, familyIds, sourceIds, noteIds, objectIds, repositoryIds).flatMap { it.undefinedXrefs() }
-        val removed = db.removeDangling()
+        val byTable = listOf(
+            S.INDI to indiIds, S.FAM to familyIds, S.SOUR to sourceIds,
+            S.NOTE to noteIds, S.OBJE to objectIds, S.REPO to repositoryIds,
+        )
+        val unknown = byTable.flatMap { (_, ids) -> ids.undefinedXrefs() }
+        val removed = if (base == null) {
+            db.removeDangling()
+        } else {
+            val unknownIds: Map<String, Set<Any?>> = byTable.associate { (table, ids) -> table.name to ids.undefinedIds().toSet() }
+            db.removeDangling { table, id -> id in unknownIds[table].orEmpty() }
+        }
         if (removed > 0 || unknown.isNotEmpty()) messages.add("Not in the file, so left out ($removed references): ${unknown.take(10).joinToString(", ")}" + if (unknown.size > 10) ", …" else "")
     }
 
@@ -268,13 +273,10 @@ class GedcomImporter(private val options: ImportOptions = ImportOptions()) {
     }
 }
 
-private val EVENT_CODES = setOf(
-    "ADOP", "ANUL", "BAPL", "BAPM", "BARM", "BASM", "BIRT", "BLES", "BURI", "CAST",
-    "CENS", "CHR", "CHRA", "CONF", "CONL", "CREM", "DEAT", "DIV", "DIVF", "DSCR",
-    "EDUC", "EMIG", "ENDL", "ENGA", "EVEN", "FACT", "FCOM", "GRAD", "IDNO", "IMMI",
-    "MARB", "MARC", "MARL", "MARR", "MARS", "NATI", "NATU", "NCHI", "NMR", "OCCU",
-    "ORDN", "PROB", "PROP", "RELI", "RESI", "RETI", "SLGC", "SLGS", "SSN", "TITL", "WILL",
-)
+/** LDS temple ordinances: imported, but not offered by the editor */
+private val LDS_EVENT_CODES = setOf("BAPL", "CONL", "ENDL", "SLGC", "SLGS")
+
+private val EVENT_CODES: Set<String> = INDIVIDUAL_EVENT_CODES.toSet() + FAMILY_EVENT_CODES + LDS_EVENT_CODES
 
 /** Events and attributes (ga_code.pas) */
 fun isEvent(code: String) = code in EVENT_CODES

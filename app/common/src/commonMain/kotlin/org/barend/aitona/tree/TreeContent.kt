@@ -275,7 +275,13 @@ private fun TreeRows(uiState: TreeUiState, onAction: (TreeAction) -> Unit) {
         else if (selectedIndex >= last) listState.scrollToItem((selectedIndex - (last - first) + 1).coerceAtLeast(0))
     }
     LaunchedEffect(uiState.rows.isNotEmpty()) {
-        if (uiState.rows.isNotEmpty()) runCatching { focusRequester.requestFocus() }
+        // requestFocus throws while the node is not attached yet: then the focus waits for the next time
+        if (uiState.rows.isNotEmpty()) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+            }
+        }
     }
 
     // Deep trees are wider than the pane: the rows scroll sideways together, with a slider below

@@ -2,6 +2,7 @@ package org.barend.aitona.person
 
 import kotlinx.serialization.Serializable
 import org.barend.aitona.gedcom.DateParts
+import org.barend.aitona.gedcom.GEDCOM_MONTHS
 import org.barend.aitona.gedcom.parseAge
 import org.barend.aitona.gedcom.parseGedcomDate
 
@@ -149,7 +150,6 @@ fun standardDate(date: String): String? {
 }
 
 private val NUMERIC_DATE = Regex("""^(\d{1,2})[-./](\d{1,2})[-./](\d{3,4})$""")
-private val MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
 /** "15-05-1995" (day first, as in the Netherlands) as GEDCOM writes it: "15 MAY 1995"; else trimmed as it is */
 fun normalizedDate(date: String): String {
@@ -158,5 +158,5 @@ fun normalizedDate(date: String): String {
     val (day, month, year) = match.destructured
     val m = month.toInt()
     if (m !in 1..12 || day.toInt() !in 1..31) return trimmed
-    return "${day.toInt()} ${MONTHS[m - 1]} $year"
+    return "${day.toInt()} ${GEDCOM_MONTHS[m - 1]} $year"
 }

@@ -1,5 +1,6 @@
 package org.barend.aitona.importer
 
+import org.barend.aitona.gedcom.GEDCOM_MONTHS
 import org.barend.aitona.importer.Schema as S
 
 class ExportOptions(
@@ -10,9 +11,7 @@ class ExportOptions(
 )
 
 /** A date as GEDCOM writes it: 6 DEC 2026 */
-fun gedcomDate(year: Int, month: Int, day: Int): String = "$day ${MONTHS[month - 1]} $year"
-
-private val MONTHS = listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+fun gedcomDate(year: Int, month: Int, day: Int): String = "$day ${GEDCOM_MONTHS[month - 1]} $year"
 
 /** The tables the exporter reads; gc_HEAD and not_supported are not among them */
 val EXPORTED_TABLES: List<Table> = S.tables.filter { it != S.HEAD && it != S.NOT_SUPPORTED }
@@ -423,7 +422,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
     // ---- access to the rows ----
 
     private fun records(table: Table): Map<Int, Row> =
-        rowsOf(table).filter { it.id() != null }.sortedBy { it.id() }.associateBy { it.id() }
+        rowsOf(table).filter { it.id("id") != null }.sortedBy { it.id() }.associateBy { it.id() }
 
     private val linkCache = HashMap<Table, Map<Int, List<Row>>>()
 

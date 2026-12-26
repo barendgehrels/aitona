@@ -326,17 +326,14 @@
     <string name="charts_fan">Éventail</string>
     <string name="charts_fan_title">Descendants de %1$s</string>
     <string name="charts_legend">* né   † décédé   ⚭ marié ou partenaire</string>
-    <string name="charts_fan_hint">touchez quelqu’un pour le mettre au centre, le centre pour un parent</string>
     <string name="charts_no_one">Choisissez quelqu’un dans l’arbre : les graphiques montrent sa famille.</string>
     <string name="charts_zoom_fit">Ajuster</string>
     <string name="charts_pedigree">Ascendance</string>
     <string name="charts_pedigree_title">Ascendance de %1$s</string>
     <string name="charts_pedigree_legend">* né   † décédé</string>
-    <string name="charts_pedigree_hint">touchez quelqu’un pour le mettre au centre, le centre pour un enfant</string>
     <string name="charts_collapse">%1$s %2$s : %3$d fois dans ce tableau</string>
     <string name="charts_family">Graphique</string>
     <string name="charts_family_title">%1$s et descendants</string>
-    <string name="charts_family_hint">touchez quelqu’un pour le mettre en haut, le haut pour un parent</string>
     <string name="charts_generations">%1$d générations</string>
     <string name="documents_empty">Les lettres d’information et autres documents apparaîtront ici.</string>
     <string name="info_how_title">Comment ça marche</string>
@@ -417,7 +414,7 @@
     <string name="problem_import_mark_invalid">Une marque a de 1 à 32 lettres, chiffres, - ou _</string>
     <string name="upload_media">Téléverser des médias</string>
     <string name="upload_token_title">Jeton de téléversement</string>
-    <string name="upload_token_text">Pour le programme en ligne de commande (gedcom-import --upload-media), valable jusqu’au %1$s. Exécutez ceci dans le terminal avant le téléversement :</string>
+    <string name="upload_token_text">Pour le programme en ligne de commande (gedcom-cli --upload-media), valable jusqu’au %1$s. Exécutez ceci dans le terminal avant le téléversement :</string>
     <string name="link_menu">Lier ▾</string>
     <string name="link_title">%1$s de %2$s, depuis l’arbre</string>
     <string name="link_search">Chercher par nom, année ou id</string>

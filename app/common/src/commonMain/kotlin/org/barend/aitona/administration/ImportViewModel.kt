@@ -127,15 +127,14 @@ class ImportViewModel(
         if (file == null) return
         state.update { it.copy(isImporting = true) }
         viewModelScope.launch {
-            gateway.importGedcom(file.bytes, draft.isAddition, draft.mark).fold(
-                onSuccess = { answer ->
+            gateway.importGedcom(file.bytes, draft.isAddition, draft.mark)
+                .onSuccess { answer ->
                     picked = null
                     state.update { it.copy(draft = null) }
                     messages.show(Res.string.message_imported, answer.individuals, answer.families, answer.messageCount)
                     refresh?.request()
-                },
-                onFailure = { messages.show(it) },
-            )
+                }
+                .onFailure { messages.show(it) }
             state.update { it.copy(isImporting = false) }
         }
     }

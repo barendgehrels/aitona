@@ -326,17 +326,14 @@
     <string name="charts_fan">Waaier</string>
     <string name="charts_fan_title">Nakomelingen van %1$s</string>
     <string name="charts_legend">* geboren   † overleden   ⚭ gehuwd of partner</string>
-    <string name="charts_fan_hint">tik iemand aan om die in het midden te zetten, het midden voor een ouder</string>
     <string name="charts_no_one">Kies iemand in de stamboom: de grafieken tonen diens familie.</string>
     <string name="charts_zoom_fit">Passend</string>
     <string name="charts_pedigree">Kwartierstaat</string>
     <string name="charts_pedigree_title">Kwartierstaat van %1$s</string>
     <string name="charts_pedigree_legend">* geboren   † overleden</string>
-    <string name="charts_pedigree_hint">tik iemand aan om die in het midden te zetten, het midden voor een kind</string>
     <string name="charts_collapse">%1$s %2$s: %3$d keer in deze kwartierstaat</string>
     <string name="charts_family">Diagram</string>
     <string name="charts_family_title">%1$s en nakomelingen</string>
-    <string name="charts_family_hint">tik op iemand om die bovenaan te zetten, bovenaan voor een ouder</string>
     <string name="charts_generations">%1$d generaties</string>
     <string name="documents_empty">Nieuwsbrieven en andere documenten komen hier.</string>
     <string name="info_how_title">Hoe het werkt</string>
@@ -417,7 +414,7 @@
     <string name="problem_import_mark_invalid">Een markering is 1 tot 32 letters, cijfers, - of _</string>
     <string name="upload_media">Media uploaden</string>
     <string name="upload_token_title">Uploadtoken</string>
-    <string name="upload_token_text">Voor het opdrachtregelprogramma (gedcom-import --upload-media), geldig tot %1$s. Voer dit in de shell uit vóór de upload:</string>
+    <string name="upload_token_text">Voor het opdrachtregelprogramma (gedcom-cli --upload-media), geldig tot %1$s. Voer dit in de shell uit vóór de upload:</string>
     <string name="link_menu">Koppelen ▾</string>
     <string name="link_title">%1$s van %2$s, uit de stamboom</string>
     <string name="link_search">Zoek op naam, jaar of id</string>

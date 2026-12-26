@@ -32,7 +32,7 @@ class PersonQueryTest {
         return Json.decodeFromString<PersonResponse>(json)
     }
 
-    private val sample by lazy { database("../data/sample/555SAMPLE.GED") }
+    private val sample by lazy { database("../data/test/555SAMPLE.GED") }
 
     @Test
     fun robert() {

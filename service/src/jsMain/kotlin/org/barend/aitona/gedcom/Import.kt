@@ -72,7 +72,11 @@ suspend fun handleImport(call: Call): Response {
         } catch (e: Throwable) {
             console.error("Import: batch ${i + 1} of ${groups.size} failed: ${e.message}")
             val failure = history.imported("failed in batch ${i + 1} of ${groups.size}" + if (i == 0) ": nothing changed" else ": incomplete")
-            runCatching { db.prepare(failure.sql).bind(*failure.args.toTypedArray()).run().await() }
+            try {
+                db.prepare(failure.sql).bind(*failure.args.toTypedArray()).run().await()
+            } catch (logError: Throwable) {
+                console.error("Import: could not record the failure: ${logError.message}")
+            }
             throw ServiceException(
                 ERROR_CODE_GENERAL,
                 if (i == 0) "Import failed; nothing changed" else "Import failed halfway; the data is incomplete",

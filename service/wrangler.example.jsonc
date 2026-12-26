@@ -1,0 +1,139 @@
+{
+  "name": "aitona-service-local",
+  "main": "index.js",
+  "compatibility_date": "2026-06-16",
+  "minify": true,
+  "upload_source_maps": true,
+  "vars": {
+    "ALLOWED_ORIGIN": "",
+    "VIEWER_PUBLIC": "false",
+    "FIRST_ADMIN_EMAIL": "admin@example.com",
+    "WORKER_URL": "http://localhost:8787",
+    "SITE_NAME": "Family tree <tree>",
+    "MAIL_FROM": "Family tree <tree@verified.domain>",
+    "STUDIO_URL": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "aitona-db",
+      "database_id": "local",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "aitona-media"
+    }
+  ],
+  "images": {
+    "binding": "IMAGES"
+  },
+  "ratelimits": [
+    {
+      "name": "LOGIN_LIMITER",
+      "namespace_id": "2001",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "ACCOUNT_LIMITER",
+      "namespace_id": "2002",
+      "simple": { "limit": 3, "period": 60 }
+    },
+    {
+      "name": "MAIL_LIMITER",
+      "namespace_id": "2003",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "READ_LIMITER",
+      "namespace_id": "2004",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "UPLOAD_LIMITER",
+      "namespace_id": "2005",
+      "simple": { "limit": 10, "period": 10 }
+    },
+    {
+      "name": "EXPORT_LIMITER",
+      "namespace_id": "2006",
+      "simple": { "limit": 2, "period": 60 }
+    }
+  ],
+  "env": {
+    "bach": {
+      "name": "aitona-bach",
+      "workers_dev": true,
+      "assets": {
+        "directory": "./build/site"
+      },
+      "observability": {
+        // section is optional
+        "logs": {
+          "enabled": true,
+          "invocation_logs": true
+        }
+      },      
+      "vars": {
+        "ALLOWED_ORIGIN": "", // optional
+        "VIEWER_PUBLIC": "true", // optional
+        "WORKER_URL": "https://aitona-bach.YOURNAME.workers.dev",
+        "FIRST_ADMIN_EMAIL": "YOURNAME@example.com",
+        "SITE_NAME": "Bach Family Tree",
+        "MAIL_FROM": "Bach Family Tree <bach@example.com>",
+        "STUDIO_URL": "" // optional
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "aitona-bach", // can be renamed
+          "database_id": "<d1-database-id>", // enter after creating D1
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "aitona-bach-media"
+        }
+      ],
+      "images": {
+        "binding": "IMAGES"
+      },
+      "ratelimits": [
+        {
+          "name": "LOGIN_LIMITER",
+          "namespace_id": "2101",
+          "simple": { "limit": 10, "period": 60 }
+        },
+        {
+          "name": "ACCOUNT_LIMITER",
+          "namespace_id": "2102",
+          "simple": { "limit": 3, "period": 60 }
+        },
+        {
+          "name": "MAIL_LIMITER",
+          "namespace_id": "2103",
+          "simple": { "limit": 10, "period": 60 }
+        },
+        {
+          "name": "READ_LIMITER",
+          "namespace_id": "2104",
+          "simple": { "limit": 30, "period": 60 }
+        },
+        {
+          "name": "UPLOAD_LIMITER",
+          "namespace_id": "2105",
+          "simple": { "limit": 10, "period": 10 }
+        },
+        {
+          "name": "EXPORT_LIMITER",
+          "namespace_id": "2106",
+          "simple": { "limit": 2, "period": 60 }
+        }
+      ]
+    }
+  }
+}

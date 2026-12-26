@@ -1,9 +1,12 @@
 package org.barend.aitona.account
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.barend.aitona.foundation.ApiException
@@ -23,15 +26,12 @@ import org.barend.aitona.resources.message_administrator_invited
 import org.barend.aitona.resources.message_password_changed
 import org.barend.aitona.resources.message_reset_sent
 
+/** The texts of the fields are in the [AccountViewModel] as [TextFieldState]s, not here. */
 data class AccountUiState(
-    val email: String = "",
-    val password: String = "",
     val emailError: UiText? = null,
     val passwordError: UiText? = null,
-    /** The change-password dialog: shown, its fields and its error */
+    /** The change-password dialog: shown and its error */
     val isChangingPassword: Boolean = false,
-    val currentPassword: String = "",
-    val newPassword: String = "",
     val currentPasswordError: UiText? = null,
     val newPasswordError: UiText? = null,
     val isBusy: Boolean = false,
@@ -40,13 +40,9 @@ data class AccountUiState(
 )
 
 sealed interface AccountAction {
-    data class EditEmail(val text: String) : AccountAction
-    data class EditPassword(val text: String) : AccountAction
     data object LogIn : AccountAction
     data object ResetPassword : AccountAction
     data class ShowChangePassword(val show: Boolean) : AccountAction
-    data class EditCurrentPassword(val text: String) : AccountAction
-    data class EditNewPassword(val text: String) : AccountAction
     data object ChangePassword : AccountAction
     data object LogOut : AccountAction
     /** Asks the service whether there is an administrator */
@@ -64,21 +60,29 @@ class AccountViewModel(
     val accountUiState: StateFlow<AccountUiState>
         field = MutableStateFlow(AccountUiState())
 
+    /** The text fields, shown by the screens; the ViewModel reads what is in them */
+    val email = TextFieldState()
+    val password = TextFieldState()
+    val currentPassword = TextFieldState()
+    val newPassword = TextFieldState()
+
+    init {
+        clearErrorOnEdit(email) { it.copy(emailError = null) }
+        clearErrorOnEdit(password) { it.copy(passwordError = null) }
+        clearErrorOnEdit(currentPassword) { it.copy(currentPasswordError = null) }
+        clearErrorOnEdit(newPassword) { it.copy(newPasswordError = null) }
+    }
+
     fun onAction(action: AccountAction) = when (action) {
-        is AccountAction.EditEmail -> accountUiState.update { it.copy(email = action.text.trim(), emailError = null) }
-        is AccountAction.EditPassword -> accountUiState.update { it.copy(password = action.text, passwordError = null) }
         AccountAction.LogIn -> logIn()
         AccountAction.ResetPassword -> resetPassword()
-        is AccountAction.ShowChangePassword -> accountUiState.update {
-            it.copy(
-                isChangingPassword = action.show, currentPassword = "", newPassword = "",
-                currentPasswordError = null, newPasswordError = null,
-            )
+        is AccountAction.ShowChangePassword -> {
+            currentPassword.clear()
+            newPassword.clear()
+            accountUiState.update {
+                it.copy(isChangingPassword = action.show, currentPasswordError = null, newPasswordError = null)
+            }
         }
-        is AccountAction.EditCurrentPassword ->
-            accountUiState.update { it.copy(currentPassword = action.text, currentPasswordError = null) }
-        is AccountAction.EditNewPassword ->
-            accountUiState.update { it.copy(newPassword = action.text, newPasswordError = null) }
         AccountAction.ChangePassword -> changePassword()
         AccountAction.LogOut -> logOut()
         AccountAction.CheckAdministrator -> checkAdministrator()
@@ -103,18 +107,19 @@ class AccountViewModel(
     }
 
     private fun logIn() {
-        val state = accountUiState.value
-        val emailError = if (isEmailValid(state.email)) null else uiText(Res.string.error_enter_email)
-        val passwordError = if (state.password.isNotEmpty()) null else uiText(Res.string.error_enter_password)
+        val enteredEmail = email.plainEmail()
+        val enteredPassword = password.text.toString()
+        val emailError = if (isEmailValid(enteredEmail)) null else uiText(Res.string.error_enter_email)
+        val passwordError = if (enteredPassword.isNotEmpty()) null else uiText(Res.string.error_enter_password)
         if (emailError != null || passwordError != null) {
             accountUiState.update { it.copy(emailError = emailError, passwordError = passwordError) }
             return
         }
         busy {
-            gateway.logIn(state.email, state.password).fold(
+            gateway.logIn(enteredEmail, enteredPassword).fold(
                 onSuccess = {
                     session.setSession(it)
-                    accountUiState.update { s -> s.copy(password = "") }
+                    password.clear()
                 },
                 onFailure = { showError(it) },
             )
@@ -122,32 +127,33 @@ class AccountViewModel(
     }
 
     private fun resetPassword() {
-        val email = accountUiState.value.email
-        if (!isEmailValid(email)) {
+        val enteredEmail = email.plainEmail()
+        if (!isEmailValid(enteredEmail)) {
             accountUiState.update { it.copy(emailError = uiText(Res.string.error_enter_email_first)) }
             return
         }
         busy {
-            gateway.resetPassword(email).fold(
+            gateway.resetPassword(enteredEmail).fold(
                 // The service answers the same for every address: so does the app
-                onSuccess = { messages.show(Res.string.message_reset_sent, email) },
+                onSuccess = { messages.show(Res.string.message_reset_sent, enteredEmail) },
                 onFailure = { showError(it) },
             )
         }
     }
 
     private fun changePassword() {
-        val state = accountUiState.value
-        val currentError = if (state.currentPassword.isNotEmpty()) null else uiText(Res.string.error_enter_current_password)
+        val currentPassword = currentPassword.text.toString()
+        val newPassword = newPassword.text.toString()
+        val currentError = if (currentPassword.isNotEmpty()) null else uiText(Res.string.error_enter_current_password)
         // The length here; the other rules (common, personal) only the service knows completely
-        val newError = passwordProblem(state.newPassword)?.let { passwordProblemText(it) }
-            ?: if (state.newPassword == state.currentPassword) uiText(Res.string.error_same_password) else null
+        val newError = passwordProblem(newPassword)?.let { passwordProblemText(it) }
+            ?: if (newPassword == currentPassword) uiText(Res.string.error_same_password) else null
         if (currentError != null || newError != null) {
             accountUiState.update { it.copy(currentPasswordError = currentError, newPasswordError = newError) }
             return
         }
         busy {
-            gateway.changePassword(state.currentPassword, state.newPassword).fold(
+            gateway.changePassword(currentPassword, newPassword).fold(
                 onSuccess = {
                     session.setSession(it)
                     onAction(AccountAction.ShowChangePassword(false))
@@ -169,7 +175,11 @@ class AccountViewModel(
 
     private fun logOut() {
         session.logOut()
-        accountUiState.value = AccountUiState(email = accountUiState.value.email)
+        password.clear()
+        currentPassword.clear()
+        newPassword.clear()
+        // The email stays, as it was: the next login starts with it
+        accountUiState.value = AccountUiState()
     }
 
     private fun showError(error: Throwable) {
@@ -189,4 +199,16 @@ class AccountViewModel(
             }
         }
     }
+
+    /** Typing in the field clears its error; the first (initial) value does not count as typing */
+    private fun clearErrorOnEdit(field: TextFieldState, clear: (AccountUiState) -> AccountUiState) {
+        viewModelScope.launch {
+            snapshotFlow { field.text.toString() }.drop(1).collect { accountUiState.update(clear) }
+        }
+    }
+
+    private fun TextFieldState.clear() = edit { replace(0, length, "") }
+
+    /** The email as typed, without the spaces around it */
+    private fun TextFieldState.plainEmail(): String = text.toString().trim()
 }

@@ -32,7 +32,7 @@ class TreeQueryTest {
 
     @Test
     fun sampleTree() {
-        val tree = tree("../data/sample/555SAMPLE.GED")
+        val tree = tree("../data/test/555SAMPLE.GED")
         assertEquals(listOf(1, 2, 3), tree.individuals.map { it.id })
 
         val robert = tree.individuals[0]
@@ -62,7 +62,7 @@ class TreeQueryTest {
     fun wrongDataIsNotInTheTree() {
         // Robert's first name, birth and the marriage of F1 wrong; a later birth instead
         val tree = tree(
-            "../data/sample/555SAMPLE.GED",
+            "../data/test/555SAMPLE.GED",
             "UPDATE gc_NAME SET is_wrong = 1 WHERE indi_id = 1",
             "INSERT INTO gc_NAME (indi_id, code, seq, gcName, gcSURN, searchname) VALUES (1, 'NAME', 9, 'Bob /Williams/', 'Williams', 'Bob Williams')",
             "UPDATE gc_EVEN SET is_wrong = 1 WHERE code IN ('BIRT', 'MARR')",
@@ -78,7 +78,7 @@ class TreeQueryTest {
 
     @Test
     fun bachTree() {
-        val tree = tree("../data/sample/bach.ged")
+        val tree = tree("../data/test/bach.ged")
         assertEquals(33, tree.individuals.size)
         assertEquals(14, tree.families.size)
         assertEquals("Veit Bach", tree.individuals.first().name)

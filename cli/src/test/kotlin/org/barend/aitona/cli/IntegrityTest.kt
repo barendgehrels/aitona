@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 class IntegrityTest {
     private fun sample(): File {
-        val imported = GedcomImporter(ImportOptions(markTag = "t")).import(File("../data/sample/555SAMPLE.GED").readBytes()).database
+        val imported = GedcomImporter(ImportOptions(markTag = "t")).import(File("../data/test/555SAMPLE.GED").readBytes()).database
         val sqlite = File(Files.createTempDirectory("integrity").toFile(), "db.sqlite")
         SqliteWriter.write(imported, sqlite)
         return sqlite

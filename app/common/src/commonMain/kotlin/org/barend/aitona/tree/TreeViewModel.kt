@@ -334,6 +334,16 @@ data class RelationLink(
     val birth: String? = null,
 )
 
+/** Whether a sort date (see gedcomDateToSortDate) says when something happened: not "0000" or "Z001" */
+internal fun hasSortDate(sortDate: String?): Boolean =
+    sortDate != null && (sortDateYear(sortDate) != null || sortDate.startsWith(" bc"))
+
+/** Sorted by the sort date of each item; the items without one follow, in their own order */
+internal fun <T> List<T>.byDate(sortDateOf: (T) -> String?): List<T> {
+    val (dated, undated) = partition { hasSortDate(sortDateOf(it)) }
+    return dated.sortedBy { sortDateOf(it) } + undated
+}
+
 /** The husband and wife of a family, as the GEDCOM file has them (for a couple of one sex, both in the same role) */
 data class FamilyPartners(val husband: RelationLink?, val wife: RelationLink?)
 
@@ -1619,8 +1629,11 @@ class TreeViewModel(
         return Relations(
             individual = RelationLink(id, nodeText(individual, NodeText.LIFETIME), individual.sex, birth = individual.birth?.date),
             parents = genealogy.parents(id).mapNotNull { link(it) },
-            spouses = genealogy.partners(id).mapNotNull { link(it) },
-            children = genealogy.children(id).mapNotNull { link(it.id, it.adopted) },
+            // Partners by the marriage in their family, children by their birth; those without a date last
+            spouses = families.mapNotNull { f ->
+                genealogy.partnerIn(f, id)?.let { partner -> partner to genealogy.family(f)?.marriages?.firstOrNull()?.sortDate }
+            }.byDate { it.second }.map { it.first }.distinct().mapNotNull { link(it) },
+            children = genealogy.children(id).byDate { genealogy[it.id]?.birth?.sortDate }.mapNotNull { link(it.id, it.adopted) },
             partnerOfFamily = families.mapNotNull { f -> genealogy.partnerIn(f, id)?.let { p -> link(p)?.let { f to it } } }.toMap(),
             families = families,
             familyPartners = families.mapNotNull { f ->

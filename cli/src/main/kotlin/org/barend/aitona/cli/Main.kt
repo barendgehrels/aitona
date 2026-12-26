@@ -11,12 +11,12 @@ import java.io.File
 import java.time.LocalDate
 import kotlin.system.exitProcess
 
-private const val USAGE = """Usage: gedcom-import [options] <input.ged> <output.sqlite>
-       gedcom-import --add [options] <additions.ged> <database.sqlite>
-       gedcom-import --export [--force] <database.sqlite> <output.ged>
-       gedcom-import --upload-media <service-url> [--media-dir <directory>] <input.ged>
-       gedcom-import --migrations <directory>
-       gedcom-import --check <database.sqlite>
+private const val USAGE = """Usage: gedcom-cli [options] <input.ged> <output.sqlite>
+       gedcom-cli --add [options] <additions.ged> <database.sqlite>
+       gedcom-cli --export [--force] <database.sqlite> <output.ged>
+       gedcom-cli --upload-media <service-url> [--media-dir <directory>] <input.ged>
+       gedcom-cli --migrations <directory>
+       gedcom-cli --check <database.sqlite>
 
 Imports a GEDCOM file into a new SQLite database; adds the records of an additions file to an
 existing database (its XREFs, such as @I144@, refer to the records there; new records get new
@@ -30,6 +30,7 @@ Options:
   --mark <tag>       mark_tag stored in every record (default: input file name without extension)
   --refn-type <type> default TYPE for REFN without TYPE (default: empty)
   --force            overwrite the output file if it exists
+  --verbose          write id translations
   --quiet            do not print warnings
   --media-dir <dir>  where to look for media files too: by their path, or by their name only
 """
@@ -41,6 +42,7 @@ fun main(args: Array<String>) {
     var add = false
     var export = false
     var quiet = false
+    var verbose = false
     var migrations: String? = null
     var uploadUrl: String? = null
     var mediaDir: String? = null
@@ -60,6 +62,7 @@ fun main(args: Array<String>) {
             "--add" -> add = true
             "--export" -> export = true
             "--quiet" -> quiet = true
+            "--verbose" -> verbose = true
             "-h", "--help" -> {
                 print(USAGE)
                 return
@@ -100,7 +103,7 @@ fun main(args: Array<String>) {
         return
     }
     if (add) {
-        addToDatabase(input, output, mark ?: input.nameWithoutExtension, refnType, quiet)
+        addToDatabase(input, output, mark ?: input.nameWithoutExtension, refnType, quiet, verbose)
         return
     }
     if (output.exists()) {
@@ -151,7 +154,7 @@ private fun exportDatabase(input: File, output: File, force: Boolean) {
 }
 
 /** --add: the additions of [input] into the existing database [output] */
-private fun addToDatabase(input: File, output: File, mark: String, refnType: String, quiet: Boolean) {
+private fun addToDatabase(input: File, output: File, mark: String, refnType: String, quiet: Boolean, verbose : Boolean) {
     if (!output.isFile) fail("$output does not exist: --add adds to an existing database")
     val base = SqliteWriter.readBase(output)
     val options = ImportOptions(markTag = mark, defaultReferenceType = refnType, base = base)
@@ -164,12 +167,12 @@ private fun addToDatabase(input: File, output: File, mark: String, refnType: Str
     }
     SqliteWriter.add(result.database, output)
     val db = result.database
+    if (verbose) result.newXrefs.forEach { (inFile, stored) -> println("  $inFile -> $stored") }
     println(
         "Added ${db.count(Schema.INDI)} individuals, ${db.count(Schema.FAM)} families, " +
             "${db.count(Schema.EVEN)} events, ${db.count(Schema.NAME)} names, ${db.count(Schema.NOTE)} notes " +
             "to $output as '$mark' (${result.messages.size} messages)",
     )
-    result.newXrefs.forEach { (inFile, stored) -> println("  $inFile -> $stored") }
 }
 
 private fun fail(message: String): Nothing {

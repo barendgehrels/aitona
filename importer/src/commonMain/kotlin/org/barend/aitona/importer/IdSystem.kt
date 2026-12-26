@@ -38,6 +38,9 @@ class IdSystem(
     /** The XREFs referred to, but neither defined in the file nor existing in the database. */
     fun undefinedXrefs(): List<String> = byXref.keys.filter { it !in defined && it !in existingXrefs }.sorted()
 
+    /** The ids of [undefinedXrefs] */
+    fun undefinedIds(): List<Int> = undefinedXrefs().map { byXref.getValue(it) }
+
     private fun add(id: Int, xref: String) {
         if (xref.isNotEmpty()) byXref[xref] = id
         newIds.add(id)

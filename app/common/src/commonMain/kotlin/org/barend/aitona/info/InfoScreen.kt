@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
@@ -42,7 +43,7 @@ fun InfoScreen(
     key: String? = null,
     /** The Reload of the settings */
     refresh: RefreshSignal? = null,
-    language: String = Locale.current.language,
+    language: String = LocalLocale.current.language,
     viewModel: InfoViewModel = viewModel(key = key) { InfoViewModel(gateway, messages, language, refresh = refresh) },
 ) {
     val uiState by viewModel.infoUiState.collectAsState()

@@ -24,7 +24,7 @@ dependencies {
 
 application {
     mainClass.set("org.barend.aitona.cli.MainKt")
-    applicationName = "gedcom-import"
+    applicationName = "gedcom-cli"
 }
 
 tasks.test {

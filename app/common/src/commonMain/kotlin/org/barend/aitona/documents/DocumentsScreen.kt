@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.intl.Locale
@@ -45,7 +46,7 @@ fun DocumentsScreen(
     key: String? = null,
     /** The Reload of the settings */
     refresh: RefreshSignal? = null,
-    language: String = Locale.current.language,
+    language: String = LocalLocale.current.language,
     viewModel: DocumentsViewModel = viewModel(key = key) { DocumentsViewModel(gateway, messages, language, refresh = refresh) },
 ) {
     val uiState by viewModel.documentsUiState.collectAsState()

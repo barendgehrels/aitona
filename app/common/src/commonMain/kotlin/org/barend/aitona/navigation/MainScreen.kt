@@ -105,11 +105,17 @@ fun MainScreen(
                                 onReload = refresh::request,
                             )
                         } else if (!isLoggedIn) {
-                            LoginContent(appTitle, accountUiState, accountViewModel::onAction, contentModifier)
+                            LoginContent(
+                                appTitle, accountUiState, accountViewModel.email, accountViewModel.password,
+                                accountViewModel::onAction, contentModifier,
+                            )
                         } else {
                             SettingsScreen(
                                 gateway, messages, contentModifier, key = "settings:${current.email}",
-                                account = { AccountSection(current, accountUiState, accountViewModel::onAction) },
+                                account = { AccountSection(
+                                    current, accountUiState, accountViewModel.currentPassword, accountViewModel.newPassword,
+                                    accountViewModel::onAction,
+                                ) },
                                 users = users(current),
                                 gedcomActions = { gedcomActions(current) },
                                 onReload = refresh::request,

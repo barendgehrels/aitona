@@ -46,7 +46,7 @@ internal suspend fun sendResetMail(call: Call, user: User) {
         return
     }
     val workerUrl = workerUrl(call.env)
-    val texts = loadTexts(call.env, user.language)
-    sendMail(call.env, workerUrl, resetMail(texts, user.email, user.name, siteName(call.env), passwordLink(workerUrl, PAGE_PASSWORD, token, texts.language)), MailKind.RESET)
+    val template = loadTemplate(call.env, TEMPLATE_RESET_MAIL, user.language)
+    sendMail(call.env, workerUrl, resetMail(template, user.email, user.name, siteName(call.env), passwordLink(workerUrl, PAGE_PASSWORD, token, template.language)), MailKind.RESET)
     console.log("Reset email sent for user ${user.id}")
 }

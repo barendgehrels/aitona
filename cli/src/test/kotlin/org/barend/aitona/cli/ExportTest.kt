@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 
 /** The samples: imported into SQLite, exported from there, and imported again, must give the same data */
 class ExportTest {
-    private val files = listOf("sample/555SAMPLE.GED", "sample/bach.ged")
+    private val files = listOf("test/555SAMPLE.GED", "test/bach.ged")
 
     @Test
     fun exportFromSqliteImportsAsTheSameData() {

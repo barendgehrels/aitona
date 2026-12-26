@@ -9,18 +9,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MailAndPagesTest {
-    // A few texts as in service/texts/en.json; a missing key shows itself
-    private val texts = Texts("en", mapOf(
-        "invite.subject" to "Invitation for {site}",
-        "invite.greeting" to "Dear {name},",
-        "invite.invited_by" to "{inviter} invited you to {site}.",
-        "invite.invited" to "You are invited to {site}.",
-        "reset.body" to "Valid for {minutes} minutes.",
-        "page.invite.title" to "Welcome",
-        "page.invite.intro" to "Choose your password for {site}, {email}.",
-        "page.password.title" to "New password",
-        "page.rules" to "At least {min} characters.",
-    ))
+    // Templates as in service/texts, cut down
+    private val inviteMail = Template("en", """<!DOCTYPE html><html lang="{lang}"><head><title>Invitation for {site}</title></head>""" +
+        """<body><p>Dear {name},</p><p>{?inviter}{inviter} invited you to {site}.{/inviter}{!inviter}You are invited to {site}.{/inviter}</p>""" +
+        """<p><a href="{link}">Choose your password</a></p><p>Copy this link:<br>{link}</p></body></html>""")
+    private val resetMail = Template("en", """<!DOCTYPE html><html lang="{lang}"><head><title>New password for {site}</title></head>""" +
+        """<body><p>Dear {name},</p><p>Valid for {minutes} minutes.</p><p><a href="{link}">Choose</a></p></body></html>""")
+    private val page = "<title>Welcome – {site}</title><header>{site}</header><h1>Welcome</h1>" +
+        "<span data-text=\"dear\">Dear {name}.</span>{script}"
 
     @Test
     fun linksCarryTheLanguageAndTheTokenInTheFragment() {
@@ -36,48 +32,66 @@ class MailAndPagesTest {
         assertNull(languageCode("1a"))
         assertEquals("de", firstAcceptedLanguage("de-DE,de;q=0.9,en;q=0.8"))
         assertNull(firstAcceptedLanguage("*"))
-        assertEquals("Hello John, {other}", fill("Hello {name}, {other}", "name" to "John"))
-        assertEquals("missing.key", texts.get("missing.key"))
     }
 
     @Test
-    fun mailsEscapeWhatUsersTyped() {
-        val mail = inviteMail(texts, "a@example.com", "<b>John</b>", "Alice & co", "alice@example.com", "Family", "https://x/invite#token=a")
+    fun templatesFillEachPlaceholderOnce() {
+        // A value that contains a placeholder is not filled again; unknown names stay
+        assertEquals("a <b> & {unknown} {a}", fillTemplate("{a} {unknown} {b}", mapOf("a" to "a <b> &", "b" to "{a}")))
+    }
+
+    @Test
+    fun templateBlocksAreKeptOrRemoved() {
+        val template = "{?x}X={x}{/x}|{!x}no x{/x}|{?y}Y{/y}"
+        assertEquals("X=1||", fillTemplate(template, mapOf("x" to "1")))
+        assertEquals("|no x|", fillTemplate(template, mapOf("x" to null)))
+        assertEquals("|no x|", fillTemplate(template, mapOf("x" to " ")))
+    }
+
+    @Test
+    fun textOfHtml() {
+        assertEquals("Hi & bye\n\nSee <this>", htmlToText("<!DOCTYPE html><html><head><title>T</title><style>p{}</style></head>" +
+            "<body><p>Hi &amp; bye</p><p>See &lt;this&gt;</p></body></html>"))
+        assertEquals("a\nb", htmlToText("<p>a<br>b</p>"))
+    }
+
+    @Test
+    fun mailsEscapeWhatUsersTypedAndKeepTheirText() {
+        val mail = inviteMail(inviteMail, "a@example.com", "<b>John</b>", "Alice & co", "alice@example.com", "Family", "https://x/invite#token=a")
         assertFalse("<b>John</b>" in mail.html)
         assertTrue("&lt;b&gt;John&lt;/b&gt;" in mail.html)
         assertTrue("Alice &amp; co invited you to Family" in mail.html)
         assertTrue("<html lang=\"en\">" in mail.html)
+        assertTrue("Alice & co invited you to Family" in mail.text)
         assertTrue("https://x/invite#token=a" in mail.text)
         assertEquals("alice@example.com", mail.replyTo)
         assertEquals("Invitation for Family", mail.subject)
-        // The first administrator has no inviter
-        assertTrue("You are invited to Family" in inviteMail(texts, "a@example.com", "A", null, null, "Family", "l").text)
-        val reset = resetMail(texts, "a@example.com", "A", "Family", "l")
+        // The first administrator has no inviter: the other sentence, and no reply address
+        val first = inviteMail(inviteMail, "a@example.com", "A", null, null, "Family", "l")
+        assertTrue("You are invited to Family" in first.text)
+        assertFalse("invited you" in first.text)
+        assertNull(first.replyTo)
+        val reset = resetMail(resetMail, "a@example.com", "A", "Family", "l")
         assertNull(reset.replyTo)
+        assertEquals("New password for Family", reset.subject)
         assertTrue("Valid for 60 minutes" in reset.text)
     }
 
     @Test
     fun pageNeverPastesTheSiteNameIntoItsCode() {
-        val html = passwordPageHtml(isInvite = true, siteName = "</script><script>alert(1)</script>", studioUrl = "javascript:alert(1)", texts)
+        val html = passwordPageHtml(isInvite = true, siteName = "</script><script>alert(1)</script>", studioUrl = "javascript:alert(1)", "en", page)
         assertFalse("<script>alert(1)" in html)
         assertTrue("\"app\":null" in html)
         assertTrue("\"save\":\"/accept\"" in html)
         assertTrue("\"link\":$ERROR_CODE_PASSWORD_LINK" in html)
-        assertTrue("<h1>Welcome</h1>" in html)
-        val reset = passwordPageHtml(isInvite = false, siteName = "S", studioUrl = "https://app.example", texts, nonce = "n0nce")
+        assertTrue("<title>Welcome – &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>" in html)
+        val reset = passwordPageHtml(isInvite = false, siteName = "S", studioUrl = "https://app.example", "en", page, nonce = "n0nce")
         assertTrue("<script nonce=\"n0nce\">" in reset)   // the only script that runs
         assertTrue("\"endpoint\":\"/password\"" in reset)
         assertTrue("\"save\":\"/set\"" in reset)
-        assertTrue("<h1>New password</h1>" in reset)
-    }
-
-    @Test
-    fun pageTextsOfOnePage() {
-        val t = pageTexts(texts, isInvite = true, siteName = "Family")
-        assertEquals("Choose your password for Family, {email}.", t["intro"])
-        assertEquals("At least $PASSWORD_MIN_LENGTH characters.", t["rules"])
-        assertNull(t["password.title"])
+        assertTrue("<span data-text=\"dear\">Dear {name}.</span>" in reset)   // the script fills it in
+        assertFalse("{script}" in reset)
+        assertTrue("minlength=\"$PASSWORD_MIN_LENGTH\"" in passwordPageHtml(isInvite = true, siteName = "S", studioUrl = null, "nl", "<input minlength=\"{min}\">"))
     }
 
     @Test

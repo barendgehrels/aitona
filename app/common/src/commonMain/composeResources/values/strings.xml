@@ -360,17 +360,14 @@
     <string name="charts_fan">Fan</string>
     <string name="charts_fan_title">Descendants of %1$s</string>
     <string name="charts_legend">* born   † died   ⚭ married or partner</string>
-    <string name="charts_fan_hint">tap someone to put them in the middle, the middle for a parent</string>
     <string name="charts_no_one">Select someone in the tree: the charts show their family.</string>
     <string name="charts_zoom_fit">Fit</string>
     <string name="charts_pedigree">Ancestors</string>
     <string name="charts_pedigree_title">Ancestors of %1$s</string>
     <string name="charts_pedigree_legend">* born   † died</string>
-    <string name="charts_pedigree_hint">tap someone to put them in the middle, the middle for a child</string>
     <string name="charts_collapse">%1$s %2$s: %3$d times in this chart</string>
     <string name="charts_family">Chart</string>
     <string name="charts_family_title">%1$s and descendants</string>
-    <string name="charts_family_hint">tap someone to put them at the top, the top for a parent</string>
     <string name="charts_generations">%1$d generations</string>
     <string name="documents_empty">Newsletters and other documents will appear here.</string>
     <string name="info_how_title">How it works</string>
@@ -451,7 +448,7 @@
     <string name="problem_import_mark_invalid">A mark is 1 to 32 letters, digits, - or _</string>
     <string name="upload_media">Upload media</string>
     <string name="upload_token_title">Upload token</string>
-    <string name="upload_token_text">For the command line program (gedcom-import --upload-media), valid until %1$s. Run this in the shell before the upload:</string>
+    <string name="upload_token_text">For the command line program (gedcom-cli --upload-media), valid until %1$s. Run this in the shell before the upload:</string>
     <string name="link_menu">Link ▾</string>
     <string name="link_title">%1$s of %2$s, from the tree</string>
     <string name="link_search">Search by name, year or id</string>

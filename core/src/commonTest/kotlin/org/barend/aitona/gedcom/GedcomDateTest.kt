@@ -32,6 +32,16 @@ class GedcomDateTest {
 
     @Test
     fun ranges() {
+        // A first date without a year is in the year of the second one
+        val between = parseGedcomDate("BET 15 JUN AND 28 SEP 1592")
+        assertEquals(SimpleDate(true, false, 15, 6, 1592), between.date)
+        assertEquals(SimpleDate(true, false, 28, 9, 1592), between.date2)
+        val fromToInYear = parseGedcomDate("FROM 15 JUN TO 28 SEP 1592")
+        assertEquals(SimpleDate(true, false, 15, 6, 1592), fromToInYear.date)
+        assertEquals(SimpleDate(true, false, 28, 9, 1592), fromToInYear.date2)
+        assertEquals(SimpleDate(true, false, 0, 6, 1592), parseGedcomDate("BET JUN AND SEP 1592").date)
+        // Not a day of that month: no date
+        assertFalse(parseGedcomDate("BET 31 JUN AND 28 SEP 1592").date.hasDate)
         assertEquals("18200100k" to "18251200", sort("BET JAN 1820 AND DEC 1825"))
         val fromTo = parseGedcomDate("FROM Jan 1820 TO DEC 1825")
         assertTrue(fromTo.has(DateCode.FROM_TO))

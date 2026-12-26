@@ -42,9 +42,9 @@ internal suspend fun sendInvite(call: Call, user: User, inviter: User?) {
     val token = createPasswordToken(requireDb(call.env), user.id, TokenPurpose.INVITE)
         ?: throw IllegalStateException("No invite token for user ${user.id}")
     val workerUrl = workerUrl(call.env)
-    val texts = loadTexts(call.env, user.language)
-    val link = passwordLink(workerUrl, PAGE_INVITE, token, texts.language)
-    sendMail(call.env, workerUrl, inviteMail(texts, user.email, user.name, inviter?.name, inviter?.email, siteName(call.env), link), MailKind.INVITE)
+    val template = loadTemplate(call.env, TEMPLATE_INVITE_MAIL, user.language)
+    val link = passwordLink(workerUrl, PAGE_INVITE, token, template.language)
+    sendMail(call.env, workerUrl, inviteMail(template, user.email, user.name, inviter?.name, inviter?.email, siteName(call.env), link), MailKind.INVITE)
 }
 
 /** POST /users/update: name, permissions, blocking and unblocking. */

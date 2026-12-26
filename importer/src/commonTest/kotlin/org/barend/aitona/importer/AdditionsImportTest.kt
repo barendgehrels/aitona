@@ -109,14 +109,16 @@ class AdditionsImportTest {
     }
 
     @Test
-    fun unknownXrefRefusesTheFile() {
+    fun unknownXrefIsLeftOutWithAWarning() {
         val result = add(
             """
             0 @N1@ FAM
             1 CHIL @I99@
             """,
         )
-        assertEquals(listOf("Unknown individual @I99@: not in the file, nor in the database"), result.errors)
+        assertEquals(emptyList(), result.errors)
+        assertTrue(result.messages.any { it.contains("Not in the file, so left out (1 references): @I99@") }, result.messages.toString())
+        assertTrue(result.database.rows(S.LINK_INDI_FAM).isEmpty())
     }
 
     @Test

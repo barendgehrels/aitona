@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 
 /** Imports the GEDCOM 5.5.5 sample file and checks the resulting SQLite database. */
 class SampleImportTest {
-    private val sample = File("../data/sample/555SAMPLE.GED")
+    private val sample = File("../data/test/555SAMPLE.GED")
 
     private fun importSample(): File {
         val dir = Files.createTempDirectory("gedcom-import").toFile()
@@ -94,12 +94,12 @@ class SampleImportTest {
         assertEquals(listOf(listOf<Any?>("sample")), query(db, "select distinct mark_tag from gc_INDI"))
     }
 
-    /** bach.ged: a public sample with more people and events (see data/sample/README.md) */
+    /** bach.ged: a public sample with more people and events (see data/test/README.md) */
     @Test
     fun bachIntoSqlite() {
         val dir = Files.createTempDirectory("gedcom-import").toFile()
         val output = File(dir, "bach.sqlite")
-        val result = GedcomImporter(ImportOptions(markTag = "bach")).import(File("../data/sample/bach.ged").readBytes())
+        val result = GedcomImporter(ImportOptions(markTag = "bach")).import(File("../data/test/bach.ged").readBytes())
         assertEquals(listOf("Line 19, not supported: 0 @SUB1@ SUBM"), result.messages)
         SqliteWriter.write(result.database, output)
 

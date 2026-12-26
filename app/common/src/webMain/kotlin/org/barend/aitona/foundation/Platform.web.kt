@@ -30,6 +30,7 @@ actual fun platformStore(appName: String): KeyValueStore = BrowserKeyValueStore(
 actual val canSaveFiles: Boolean = true
 
 /** A download: the browser saves it in its downloads folder (or asks where) */
+@OptIn(ExperimentalWasmJsInterop::class)
 actual suspend fun saveTextFile(name: String, text: String): String? {
     val blob = web.blob.Blob(js.array.jsArrayOf(text.toJsString()))
     val url = web.url.URL.createObjectURL(blob)

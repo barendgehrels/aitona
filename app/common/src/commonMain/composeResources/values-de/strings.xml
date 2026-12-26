@@ -326,17 +326,14 @@
     <string name="charts_fan">Fächer</string>
     <string name="charts_fan_title">Nachkommen von %1$s</string>
     <string name="charts_legend">* geboren   † gestorben   ⚭ verheiratet oder Partner</string>
-    <string name="charts_fan_hint">jemanden antippen, um ihn in die Mitte zu setzen; die Mitte für einen Elternteil</string>
     <string name="charts_no_one">Wähle jemanden im Stammbaum: die Diagramme zeigen seine Familie.</string>
     <string name="charts_zoom_fit">Einpassen</string>
     <string name="charts_pedigree">Ahnentafel</string>
     <string name="charts_pedigree_title">Ahnentafel von %1$s</string>
     <string name="charts_pedigree_legend">* geboren   † gestorben</string>
-    <string name="charts_pedigree_hint">jemanden antippen, um ihn in die Mitte zu setzen; die Mitte für ein Kind</string>
     <string name="charts_collapse">%1$s %2$s: %3$d-mal in dieser Ahnentafel</string>
     <string name="charts_family">Diagramm</string>
     <string name="charts_family_title">%1$s und Nachkommen</string>
-    <string name="charts_family_hint">tippen Sie auf jemanden, um ihn nach oben zu setzen, oben für ein Elternteil</string>
     <string name="charts_generations">%1$d Generationen</string>
     <string name="documents_empty">Newsletter und andere Dokumente erscheinen hier.</string>
     <string name="info_how_title">So funktioniert es</string>
@@ -417,7 +414,7 @@
     <string name="problem_import_mark_invalid">Eine Markierung hat 1 bis 32 Buchstaben, Ziffern, - oder _</string>
     <string name="upload_media">Medien hochladen</string>
     <string name="upload_token_title">Upload-Token</string>
-    <string name="upload_token_text">Für das Kommandozeilenprogramm (gedcom-import --upload-media), gültig bis %1$s. Führe dies vor dem Hochladen in der Shell aus:</string>
+    <string name="upload_token_text">Für das Kommandozeilenprogramm (gedcom-cli --upload-media), gültig bis %1$s. Führe dies vor dem Hochladen in der Shell aus:</string>
     <string name="link_menu">Verknüpfen ▾</string>
     <string name="link_title">%1$s von %2$s, aus dem Stammbaum</string>
     <string name="link_search">Suche nach Name, Jahr oder ID</string>

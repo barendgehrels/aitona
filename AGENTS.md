@@ -15,7 +15,7 @@ In summary
 
 This is open source and must be understandable for non-Dutch speakers. Use English terms in
 code, comments, tests, docs and examples: for example `PedigreeChart` instead of
-`Kwartierstaat`. Only the Dutch translations (`values-nl`, `texts/nl.json`) are in Dutch.
+`Kwartierstaat`. Only the Dutch translations (`values-nl`, the `*.nl.html` templates in `service/texts`) are in Dutch.
 
 ## No personal information in git
 
@@ -28,8 +28,8 @@ in the databases. Never copy anything from there into a committed file.
   surname.
 - Use `example.com` addresses for emails in tests and examples.
 - The only committed genealogical data is the public Bach sample in `data/sample/`.
-- No secrets: tokens, keys and passwords live in the gitignored `service/.env`,
-  `secret.properties` and `wrangler.toml` files. Only the `*.example` files are committed,
+- No secrets: addresses, tokens, keys and passwords live in the gitignored `service/.env`,
+  and `wrangler.jsonc` files. Only the `*.example` files are committed,
   with empty values or `<placeholders>`.
 - No real Cloudflare addresses (workers.dev names, deployed URLs, D1 database ids): use
   placeholders such as `https://<service-address>`.

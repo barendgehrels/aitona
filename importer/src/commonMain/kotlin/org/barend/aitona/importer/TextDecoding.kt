@@ -45,8 +45,8 @@ object TextDecoding {
 
     private fun isValidUtf8(bytes: ByteArray): Boolean =
         try {
-            bytes.decodeToString(throwOnInvalidSequence = true)
-            true
+            // Decoding throws on an invalid sequence; the text itself is not needed
+            bytes.decodeToString(throwOnInvalidSequence = true).let { true }
         } catch (e: CharacterCodingException) {
             false
         }

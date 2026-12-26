@@ -37,16 +37,11 @@ import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.charts_collapse
 import org.barend.aitona.resources.charts_fan
 import org.barend.aitona.resources.charts_family
-import org.barend.aitona.resources.charts_family_hint
 import org.barend.aitona.resources.charts_family_title
 import org.barend.aitona.resources.charts_generations
-import org.barend.aitona.resources.charts_fan_hint
 import org.barend.aitona.resources.charts_fan_title
 import org.barend.aitona.resources.charts_pedigree
-import org.barend.aitona.resources.charts_pedigree_hint
-import org.barend.aitona.resources.charts_pedigree_legend
 import org.barend.aitona.resources.charts_pedigree_title
-import org.barend.aitona.resources.charts_legend
 import org.barend.aitona.resources.charts_no_one
 import org.barend.aitona.resources.charts_zoom_fit
 import org.barend.aitona.tree.Genealogy
@@ -95,7 +90,6 @@ private fun FanTab(genealogy: Genealogy, rootId: Int, onSelect: (Int) -> Unit) {
     val layout = remember(genealogy, rootId, width) { fanLayout(genealogy.shownIn(USE_FAN, rootId), rootId, width) } ?: return
     ZoomableChart(
         title = stringResource(Res.string.charts_fan_title, nameOf(genealogy, rootId)),
-        hint = stringResource(Res.string.charts_legend) + " · " + stringResource(Res.string.charts_fan_hint),
         rootId = rootId,
     ) { zoom, pan, onTransform, modifier ->
         FanChart(
@@ -119,7 +113,6 @@ private fun PedigreeTab(genealogy: Genealogy, rootId: Int, onSelect: (Int) -> Un
     }
     ZoomableChart(
         title = stringResource(Res.string.charts_pedigree_title, nameOf(genealogy, rootId)),
-        hint = stringResource(Res.string.charts_pedigree_legend) + " · " + stringResource(Res.string.charts_pedigree_hint),
         notes = notes,
         rootId = rootId,
     ) { zoom, pan, onTransform, modifier ->
@@ -148,8 +141,6 @@ private fun FamilyTab(
     val layout = remember(genealogy, rootId, width, generations) { familyLayout(genealogy.shownIn(USE_FAMILY, rootId), rootId, width, generations) } ?: return
     ZoomableChart(
         title = stringResource(Res.string.charts_family_title, nameOf(genealogy, rootId)),
-        hint = stringResource(Res.string.charts_legend),
-        // Omitted redundant hint (for now): + " · " + stringResource(Res.string.charts_family_hint),
         rootId = rootId,
         maxZoom = FAMILY_MAX_ZOOM,
         extra = { GenerationsChoice(generations) { generations = it } },
@@ -192,8 +183,8 @@ private fun nameOf(genealogy: Genealogy, id: Int) = genealogy[id]?.name?.takeIf 
 @Composable
 private fun ZoomableChart(
     title: String,
-    hint: String,
     rootId: Int,
+    hint: String = "",
     notes: List<String> = emptyList(),
     maxZoom: Float = 8f,
     extra: @Composable () -> Unit = {},

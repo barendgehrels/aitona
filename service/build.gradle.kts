@@ -9,6 +9,9 @@ kotlin {
         outputModuleName.set("aitona")          // a stable file name for index.js
         binaries.executable()                   // a .js file to run, not a library
     }
+    compilerOptions {
+        optIn.add("kotlin.js.ExperimentalWasmJsInterop")
+    }    
     sourceSets {
         jsMain.dependencies {
             implementation(project(":core"))

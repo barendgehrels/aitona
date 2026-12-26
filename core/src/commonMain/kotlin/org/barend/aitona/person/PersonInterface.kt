@@ -161,13 +161,11 @@ data class PersonMedia(
 @Serializable
 data class Crop(val x: Double, val y: Double, val w: Double, val h: Double) {
     val isValid: Boolean
-        get() = x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 + EPSILON && y + h <= 1.0 + EPSILON
-
-    private companion object {
-        /** Room for rounding */
-        const val EPSILON = 1e-6
-    }
+        get() = x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 + CROP_EPSILON && y + h <= 1.0 + CROP_EPSILON
 }
+
+/** Room for rounding in [Crop.isValid] */
+private const val CROP_EPSILON = 1e-6
 
 /**
  * An individual linked to an image, with the point of their arrow on it ([x], [y]: relative to the
