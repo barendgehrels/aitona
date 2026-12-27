@@ -5,17 +5,18 @@ import org.barend.aitona.cloudflare.ImagesBinding
 import org.barend.aitona.cloudflare.R2Bucket
 import org.barend.aitona.cloudflare.RateLimiter
 
-/** Everything the worker gets from Cloudflare: every property nullable, every var a String. */
+/** Everything the worker gets from Cloudflare: every property nullable. */
 external interface Env {
     val ALLOWED_ORIGIN: String?       // var: the web apps' origins, comma-separated
-    val VIEWER_PUBLIC: String?        // var: "true": the Viewer for anyone, without login; only for public data
+    val VIEWER_PUBLIC: Boolean?       // var: true: the Viewer for anyone, without login; only for public data
     val WORKER_URL: String?           // var: the worker's own address, for the links in the emails
     val SITE_NAME: String?            // var: the name in the emails and on the password pages
     val MAIL_FROM: String?            // var: the sender of the emails, on a domain verified in Resend
     val STUDIO_URL: String?           // var, optional: the Studio, linked from the password pages; by default WORKER_URL/studio/
     val FIRST_ADMIN_EMAIL: String?    // var: the address the login screen invites while there is no active administrator
     val PASSWORD_ITERATIONS: String?  // var, optional: PBKDF2 iterations, 100,000 by default
-    val ALLOW_REPLACING_IMPORT: String? // var, optional: "true" allows an import that replaces all data, also when there is data
+    val ALLOW_REPLACING_IMPORT: Boolean? // var, optional: true allows an import that replaces all data, also when there is data
+    val MAX_MEDIA_BYTES: Int?         // var, optional: the largest media file in bytes, 4 MB (4194304) by default
     val TOKEN_SECRET: String?         // secret: signs the access tokens
     val TOKEN_SECRET_PREVIOUS: String? // secret, only while rotating: the tokens of the old one stay valid
     val RESEND_API_KEY: String?       // secret: sends the emails; locally optional (then to the log)

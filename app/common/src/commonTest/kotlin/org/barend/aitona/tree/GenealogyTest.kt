@@ -22,6 +22,20 @@ class GenealogyTest {
     }
 
     @Test
+    fun childrenByBirthDateUndatedLast() {
+        val tree = TreeResponse(
+            individuals = listOf(
+                TreeIndividual(1, "John Johnson", "Johnson", "M"),
+                TreeIndividual(3, "Mary Smith", "Smith", "F", birth = TreeEvent(sortDate = "16150000e")),
+                TreeIndividual(4, "Ken Fisher", "Fisher", "M", birth = TreeEvent(sortDate = "16040000e")),
+                TreeIndividual(5, "Peter Jones", "Jones", "M"),
+            ),
+            families = listOf(TreeFamily(1, husband = 1, children = listOf(TreeChild(3), TreeChild(5), TreeChild(4)))),
+        )
+        assertEquals(listOf(4, 3, 5), Genealogy(tree).children(1).map { it.id })
+    }
+
+    @Test
     fun aCoupleWithoutParentsHasOneRoot() {
         // Same descendants: the husband
         assertEquals(listOf(1), genealogy.roots)

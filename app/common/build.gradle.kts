@@ -103,7 +103,7 @@ compose.resources {
 }
 
 // The generated config, known at compile time: the service URL, and whether the tree is public.
-// -Pcloud_service_url and -Pviewer_public win. scripts/deploy.sh passes the tree's WORKER_URL and
+// -Pcloud_service_url, -Pviewer_public and -Psite_name win (the site name: the Viewer's title). scripts/deploy.sh passes the tree's WORKER_URL and
 // VIEWER_PUBLIC (service/wrangler.toml): the web apps always match their own worker. With -Ptree,
 // a tree without its own URL fails: never
 // the local one by accident. -Pdeploy (scripts/deploy.sh) fails on a URL that isn't https.
@@ -121,16 +121,21 @@ val viewerPublic: Provider<Boolean> = providers.gradleProperty("viewer_public")
     .map { it == "true" }
     .orElse(false)
 
+val siteName: Provider<String> = providers.gradleProperty("site_name")
+    .orElse("")
+
 val generatedFolder = "generated/kotlin/config"
 
 val generateConfig = tasks.register("generateConfig") {
     val url = cloudServiceUrl
     val isPublic = viewerPublic
+    val site = siteName
     val treeName = tree
     val mustBeHttps = isDeploy
     val file = layout.buildDirectory.file("$generatedFolder/AppConfig.kt")
     inputs.property("url", url)
     inputs.property("viewerPublic", isPublic)
+    inputs.property("siteName", site)
     inputs.property("deploy", mustBeHttps)
     outputs.file(file)
     doLast {
@@ -138,12 +143,15 @@ val generateConfig = tasks.register("generateConfig") {
         val key = if (treeName.isEmpty()) "cloud_service_url" else "$treeName.cloud_service_url"
         if (value.isBlank()) throw GradleException("$key: -Pcloud_service_url")
         if (mustBeHttps && !value.startsWith("https://")) throw GradleException("$key is not https, for a deploy: $value")
+        // A Kotlin string literal: the name may contain quotes, backslashes or $
+        val siteLiteral = site.get().replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\\$")
         val content = """
             package generated
 
             internal object AppConfig {
                 const val CLOUD_SERVICE_URL: String = "$value"
                 const val VIEWER_PUBLIC: Boolean = ${isPublic.get()}
+                const val SITE_NAME: String = "$siteLiteral"
             }
         """.trimIndent()
         file.get().asFile.apply { parentFile.mkdirs(); writeText(content) }

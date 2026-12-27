@@ -53,6 +53,8 @@ import org.barend.aitona.documents.PATH_DOCUMENTS_LINK
 import org.barend.aitona.documents.handleDocumentLink
 import org.barend.aitona.documents.handleDocuments
 import org.barend.aitona.documents.handleGetDocument
+import org.barend.aitona.config.PATH_CONFIG
+import org.barend.aitona.config.handleConfig
 import org.barend.aitona.info.PATH_TREE_INFO
 import org.barend.aitona.info.handleTreeInfo
 import org.barend.aitona.media.handleMissingMedia
@@ -178,6 +180,7 @@ private suspend fun route(method: String, path: String, call: Call): Response = 
         "/$PATH_IMPORT" -> handleImport(call)
         "/tree" -> handleTree(call)
         "/$PATH_TREE_INFO" -> handleTreeInfo(call)
+        "/$PATH_CONFIG" -> handleConfig(call)
         "/person" -> handlePerson(call)
         "/$PATH_PERSON_NAMES" -> handleNames(call)
         "/$PATH_PERSON_EVENT" -> handleSaveEvent(call)

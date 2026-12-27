@@ -11,6 +11,13 @@
           "date": "2026-12-12",
           "description": "A Family of Musicians, a text about Johann Sebastian Bach and his family",
           "language": "en"
+        },
+        {
+          "file": "bach-origin.pdf",
+          "title": "The Origin of the Musical Bach Family",
+          "date": "2026-12-27",
+          "description": "A summary of Johann Sebastian Bach's genealogical chronicle (1735)",
+          "language": "en"
         }
       ]
     }

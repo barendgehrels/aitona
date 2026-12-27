@@ -197,7 +197,7 @@
     <string name="problem_relative_no_name">Give a first name or a surname</string>
     <string name="problem_relative_family">Only a child or a partner is added to a chosen family</string>
     <string name="problem_media_title_too_long">A title can have at most %1$d characters</string>
-    <string name="problem_media_too_large">The file is larger than %1$d MB</string>
+    <string name="problem_media_too_large">The file is larger than %1$d bytes</string>
 
     <!-- Event editor -->
     <string name="event_new">New event</string>

@@ -29,6 +29,7 @@ import web.http.Response
 
 // The short-lived links of originals (docs/ACCOUNTS-PLAN.md): a browser cannot send the token, so
 // the URL carries an expiry time and an HMAC of the file and that time, with MEDIA_LINK_SECRET.
+// (Inactive if `VIEWER_PUBLIC` is true)
 
 /** Tolerated clock difference, in seconds: a link is never valid longer than this beyond its time. */
 private const val CLOCK_SKEW_SECONDS = 60L

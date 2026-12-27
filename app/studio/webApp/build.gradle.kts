@@ -21,6 +21,10 @@ kotlin {
     }
 
     sourceSets {
+        webMain.dependencies {
+            implementation(libs.wrappers.browser)
+        }
+
         commonMain.dependencies {
             implementation(project(":app:studio:shared"))
 

@@ -30,7 +30,7 @@ import kotlin.js.Promise
  * as a whole when an XREF is unknown or the mark was imported before.
  *
  * For an administrator (MANAGE_USERS): it replaces what everyone edited. So replacing is only
- * allowed while the database has no individuals, or when the var ALLOW_REPLACING_IMPORT is "true"
+ * allowed while the database has no individuals, or when the var ALLOW_REPLACING_IMPORT is true
  * ([canReplace]); otherwise only additions are accepted.
  * The import adds one row to the history (ai_edit_history).
  * Each batch of statements is a transaction, but the import as a whole is not: a failure halfway
@@ -110,7 +110,7 @@ suspend fun handleImportInfo(call: Call): Response {
 
 /** A replacing import: while the database has no individuals, or when the var allows it */
 suspend fun canReplace(env: Env, db: D1Database): Boolean =
-    env.ALLOW_REPLACING_IMPORT == "true" || db.prepare("SELECT 1 FROM gc_INDI LIMIT 1").first<Any>().await() == null
+    env.ALLOW_REPLACING_IMPORT == true || db.prepare("SELECT 1 FROM gc_INDI LIMIT 1").first<Any>().await() == null
 
 /** What an additions import needs to know of the database: the same queries as the CLI runs */
 private suspend fun readBase(db: D1Database): BaseDatabase =

@@ -1,5 +1,6 @@
 package org.barend.aitona.person
 
+import org.barend.aitona.foundation.ServiceSettings
 import org.barend.aitona.foundation.UiText
 import org.barend.aitona.foundation.uiText
 import org.barend.aitona.resources.Res
@@ -42,7 +43,7 @@ data class MediaDraft(
 
     val problem: UiText? get() = when {
         title.trim().length > MAX_MEDIA_TITLE_LENGTH -> uiText(Res.string.problem_media_title_too_long, MAX_MEDIA_TITLE_LENGTH)
-        byteCount > MAX_MEDIA_BYTES -> uiText(Res.string.problem_media_too_large, (MAX_MEDIA_BYTES / (1024 * 1024)).toInt())
+        byteCount > ServiceSettings.maxMediaBytes -> uiText(Res.string.problem_media_too_large, ServiceSettings.maxMediaBytes)
         else -> null
     }
 

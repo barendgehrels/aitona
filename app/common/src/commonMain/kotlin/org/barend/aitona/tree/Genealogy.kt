@@ -153,15 +153,16 @@ class Genealogy(private val response: TreeResponse) {
             .distinct()
 
     /**
-     * The children over all families, in family order. A child in two families of the same
-     * parent (such as born in one, adopted in the other) appears once; adopted only if it is
-     * adopted in every family.
+     * The children over all families, by birth date (those without one last, in family order),
+     * as the child panel shows them. A child in two families of the same parent (such as born
+     * in one, adopted in the other) appears once; adopted only if it is adopted in every family.
      */
     fun children(id: Int): List<TreeChild> {
         val all = partnerFamilies[id].orEmpty().flatMap { it.children }.filter { it.id in individuals }
-        return all.map { it.id }.distinct().map { childId ->
+        val children = all.map { it.id }.distinct().map { childId ->
             TreeChild(childId, adopted = all.filter { it.id == childId }.all { it.adopted })
         }
+        return children.byDate { individuals[it.id]?.birth?.sortDate }
     }
 
     /** The children of a family, in order */

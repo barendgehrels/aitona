@@ -9,6 +9,7 @@ import org.barend.aitona.account.requireUploader
 import org.barend.aitona.foundation.Call
 import org.barend.aitona.foundation.ERROR_CODE_GENERAL
 import org.barend.aitona.foundation.ERROR_CODE_MEDIA_LINK
+import org.barend.aitona.foundation.Env
 import org.barend.aitona.foundation.ServiceException
 import org.barend.aitona.foundation.decodeBody
 import org.barend.aitona.foundation.fileResponse
@@ -97,7 +98,8 @@ internal class MediaUpload(val buffer: ArrayBuffer, val contentType: String, val
 
 /** The body of a media upload: not empty, not too large */
 internal suspend fun readMediaBody(call: Call, file: String): MediaUpload {
-    val buffer = readBody(call.request, MAX_MEDIA_BYTES, ::tooLarge)
+    val max = maxMediaBytes(call.env)
+    val buffer = readBody(call.request, max) { tooLarge(max) }
     if (buffer.byteLength == 0) throw ServiceException(ERROR_CODE_GENERAL, "Empty file", 400)
     val declaredType = call.request.headers.get("Content-Type")?.substringBefore(';')?.trim()
     val contentType = safeContentType(declaredType?.takeIf { it.isNotEmpty() && it != CONTENT_TYPE_UNKNOWN } ?: contentTypeOf(file))
@@ -226,6 +228,9 @@ internal suspend fun sha256Hex(buffer: ArrayBuffer): String {
 
 private const val HEX = "0123456789abcdef"
 
-private fun tooLarge(): Nothing = throw ServiceException(ERROR_CODE_GENERAL, "File larger than $MAX_MEDIA_BYTES bytes", 413)
+/** The largest media file in bytes: the MAX_MEDIA_BYTES var, else the default of the core. */
+internal fun maxMediaBytes(env: Env): Long = env.MAX_MEDIA_BYTES?.takeIf { it > 0 }?.toLong() ?: MAX_MEDIA_BYTES
+
+private fun tooLarge(max: Long): Nothing = throw ServiceException(ERROR_CODE_GENERAL, "File larger than $max bytes", 413)
 
 private fun notFound(message: String = "Not found"): Nothing = throw ServiceException(ERROR_CODE_GENERAL, message, 404)

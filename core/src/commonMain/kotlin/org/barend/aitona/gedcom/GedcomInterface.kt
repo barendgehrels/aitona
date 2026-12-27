@@ -33,7 +33,7 @@ const val PATH_IMPORT = "import"
 
 /**
  * The answer of GET /import, for an administrator. [canReplace]: an import may replace all data,
- * because the database has no individuals yet or the var ALLOW_REPLACING_IMPORT is "true";
+ * because the database has no individuals yet or the var ALLOW_REPLACING_IMPORT is true;
  * otherwise only additions are accepted.
  */
 @Serializable

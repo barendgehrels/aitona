@@ -33,7 +33,7 @@ fun requireImages(env: Env): ImagesBinding = env.IMAGES ?: run {
  * A showcase: the tree, its details, media, documents and export for anyone, so the Viewer needs
  * no login. Changing the data still needs a user (the Studio). Only for public data.
  */
-fun isViewerPublic(env: Env): Boolean = env.VIEWER_PUBLIC == "true"
+fun isViewerPublic(env: Env): Boolean = env.VIEWER_PUBLIC == true
 
 /** Every text that goes to the database has a maximum length. */
 fun requireMaxLength(text: String, maxLength: Int, code: Int = ERROR_CODE_GENERAL) {

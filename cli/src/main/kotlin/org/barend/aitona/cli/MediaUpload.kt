@@ -2,6 +2,7 @@ package org.barend.aitona.cli
 
 import kotlinx.serialization.json.Json
 import org.barend.aitona.account.UPLOAD_TOKEN_VARIABLE
+import org.barend.aitona.config.ServiceConfig
 import org.barend.aitona.importer.ImportedDatabase
 import org.barend.aitona.importer.Schema
 import org.barend.aitona.person.MEDIA_FILE_PARAMETER
@@ -84,13 +85,14 @@ fun uploadMedia(db: ImportedDatabase, gedcom: File, serviceUrl: String, token: S
     }
     println("${all.size} media files in ${gedcom.name}: ${found.size} found here, ${notFound.size} not found")
     notFound.forEach { println("  not found: $it") }
-    val tooLarge = found.filter { it.local.length() > MAX_MEDIA_BYTES }
-    tooLarge.forEach { println("  too large (over ${MAX_MEDIA_BYTES / 1024 / 1024} MB): ${it.file}") }
-
-    val candidates = (found - tooLarge.toSet()).map { it to sha256Of(it.local) }
     val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build()
     val base = serviceUrl.trimEnd('/')
     val json = Json { ignoreUnknownKeys = true }
+    val maxBytes = maxMediaBytesOf(client, json, base)
+    val tooLarge = found.filter { it.local.length() > maxBytes }
+    tooLarge.forEach { println("  too large (over ${maxBytes / 1024 / 1024} MB): ${it.file}") }
+
+    val candidates = (found - tooLarge.toSet()).map { it to sha256Of(it.local) }
 
     val missingRequest = MissingMediaRequest(candidates.map { (media, sha) -> MediaFile(media.file, sha) })
     val missingResponse = client.send(
@@ -131,6 +133,15 @@ fun uploadMedia(db: ImportedDatabase, gedcom: File, serviceUrl: String, token: S
     println("Uploaded ${toUpload.size - failed.get()}, failed ${failed.get()}, not found ${notFound.size}, too large ${tooLarge.size}")
     return failed.get() == 0
 }
+
+/** The largest media file of the service (POST /config); the default of core when it can't be read */
+fun maxMediaBytesOf(client: HttpClient, json: Json, base: String): Long = runCatching {
+    val response = client.send(
+        HttpRequest.newBuilder(URI("$base/config")).POST(HttpRequest.BodyPublishers.noBody()).build(),
+        HttpResponse.BodyHandlers.ofString(),
+    )
+    if (response.statusCode() == 200) json.decodeFromString<ServiceConfig>(response.body()).maxMediaBytes else null
+}.getOrNull() ?: MAX_MEDIA_BYTES.also { println("The service's limit for media files is unknown; using ${it / 1024 / 1024} MB") }
 
 private const val RATE_LIMIT_WAIT_MILLIS = 5_000L
 private const val MAX_RATE_LIMIT_WAITS = 60

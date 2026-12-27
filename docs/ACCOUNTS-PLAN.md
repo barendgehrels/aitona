@@ -430,6 +430,7 @@ a large scan), and a browser cannot send the token. So:
 3. The app opens that URL in the browser. `GET` checks the signature (in constant time) and the
    time, and streams the file from R2. A wrong signature, or a link after its 5 minutes, gets
    a 403; the browser then shows "This link has expired, open the original again from Aitona".
+4. Note that if `VIEWER_PUBLIC` is set to `true`, the link will never expire.
 
 What that means:
 
@@ -475,9 +476,9 @@ wrong current password), `TOO_MANY_REQUESTS` (114).
     with `/studio/`, where a deployed worker serves it; none locally.
   - `FIRST_ADMIN_EMAIL`: the first administrator's address (see above).
   - `PASSWORD_ITERATIONS` (optional, default 100,000): see [Passwords](#passwords).
-- **Secrets:** `TOKEN_SECRET` (random, 32 bytes; `TOKEN_SECRET_PREVIOUS` only while rotating),
-  `RESEND_API_KEY` (optional locally), `MEDIA_LINK_SECRET` (random, 32 bytes). Locally all of
-  these in `service/.env`.
+- **Secrets:** `TOKEN_SECRET` (random, at least 32 bytes; `TOKEN_SECRET_PREVIOUS` only while rotating),
+  `RESEND_API_KEY` (optional locally), `MEDIA_LINK_SECRET` (random, at least 32 bytes). Locally all of
+  these in `service/.env`. For remote put them in `service.env.<tree>`
 - **Bindings:** `LOGIN_LIMITER` and `ACCOUNT_LIMITER` (`[[ratelimits]]`), as now.
 - **Removed:** `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY`. Nothing to set up in a Firebase
   console.

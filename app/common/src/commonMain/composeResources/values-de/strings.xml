@@ -179,7 +179,7 @@
     <string name="problem_relative_no_name">Gib einen Vornamen oder einen Nachnamen an</string>
     <string name="problem_relative_family">Nur ein Kind oder ein Partner kommt in eine gewählte Familie</string>
     <string name="problem_media_title_too_long">Ein Titel darf höchstens %1$d Zeichen haben</string>
-    <string name="problem_media_too_large">Die Datei ist größer als %1$d MB</string>
+    <string name="problem_media_too_large">Die Datei ist größer als %1$d Bytes</string>
     <string name="event_new">Neues Ereignis</string>
     <string name="event_title">Ereignis</string>
     <string name="label_for">Für</string>

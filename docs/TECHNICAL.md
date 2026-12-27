@@ -111,7 +111,7 @@ curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" --data-binary @data/sampl
 ```
 Add an additions file (see above) to the data instead: `?mode=add&mark=<tag>`.
 The index of the whole tree, for the tree view, for a logged-in user (`<ACCESS_TOKEN>`: the
-`idToken` of `/login`, below), or for anyone when the var `VIEWER_PUBLIC` is `"true"` (only for
+`idToken` of `/login`, below), or for anyone when the var `VIEWER_PUBLIC` is `true` (only for
 public data, such as a showcase):
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" http://localhost:8787/tree

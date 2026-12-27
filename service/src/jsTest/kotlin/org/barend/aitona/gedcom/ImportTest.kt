@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 @OptIn(DelicateCoroutinesApi::class)
 class ImportTest {
-    private fun env(allow: String?): Env {
+    private fun env(allow: Boolean?): Env {
         val env: dynamic = js("({})")
         if (allow != null) env.ALLOW_REPLACING_IMPORT = allow
         return env.unsafeCast<Env>()
@@ -25,7 +25,7 @@ class ImportTest {
         assertTrue(canReplace(env(null), db))
         db.asDynamic().exec("INSERT INTO gc_INDI (id, xref_id) VALUES (1, '@I1@')")
         assertFalse(canReplace(env(null), db))
-        assertFalse(canReplace(env("false"), db))
-        assertTrue(canReplace(env("true"), db))
+        assertFalse(canReplace(env(false), db))
+        assertTrue(canReplace(env(true), db))
     }
 }

@@ -155,7 +155,9 @@ Required variables:
   tree, or every one blocked), the login screen offers to send the invite there.
 - `WORKER_URL`: the worker's own address. The links in the emails go
   there, and `scripts/deploy.sh` builds the web apps to call the service there.
-- `SITE_NAME`: the name in the emails and on the password pages.
+- `SITE_NAME`: the name in the emails and on the password pages, and in the page titles of the
+  Viewer and the Studio (`<SITE_NAME> Viewer`, `<SITE_NAME> Studio`). `scripts/deploy.sh` builds the
+  web apps with it, so a change needs a new deploy.
 - `MAIL_FROM`: the sender of the emails. Locally, without th secret `RESEND_API_KEY`,
   the email texts are written in the console, for developer convenience.
 
@@ -167,20 +169,23 @@ Optional variables:
 - `STUDIO_URL`: the Studio, linked from the password pages after choosing a password. Optional: by
   default `WORKER_URL/studio/`, where the worker serves it (none locally). Set it only for a Studio
   elsewhere.
-- `VIEWER_PUBLIC`: `"true"` for a showcase without login (Bach example). Use it only for public data.
+- `VIEWER_PUBLIC`: `true` for a showcase without login (Bach example). Use it only for public data.
   Anyone can (without logging in) read the tree, its details, its media, its documents and its export.
   The Studio is never public. An administrator, invites, and changing the data needs a user with
-  permission. `scripts/deploy.sh` builds the Viewer to match (the root `README.md`, "Showcase").
+  permission. `scripts/deploy.sh` builds the Viewer to match (the root `README.md`, "Showcase"). Note that it is a `Boolean` variable.
 - `PASSWORD_ITERATIONS`: optional. PBKDF2 iterations of new password hashes: `"100000"` (the most
   Workers allow) unless the Free plan's CPU limit cuts `/login` off; then lower for a while, at
   least `"10000"`. A login checks a password with the iterations of its own hash: lowering this
   helps existing users only after they chose a new password, so settle it before anyone chooses
   one.
-- `ALLOW_REPLACING_IMPORT`: optional. `"true"` lets an import replace all data, also when the
+- `MAX_MEDIA_BYTES`: optional. The largest media file in bytes, as a number: `4194304` (4 MB) by
+  default, without the var. Larger uploads are refused with 413. The apps and the CLI still check
+  against 4 MB themselves. Note that it is an `Int` variable.
+- `ALLOW_REPLACING_IMPORT`: optional. `true` lets an import replace all data, also when the
   database already has individuals. Without it (the default), only the first import replaces
   (into an empty database); after that only additions are accepted, so nobody replaces everyone's
   edits by accident. Set it for a fresh start, import, and remove it again (in the Cloudflare
-  dashboard, or in the file and deploy).
+  dashboard, or in the file and deploy). Note that it is a `Boolean` variable.
 
 ### Secrets
 
@@ -193,7 +198,7 @@ Remote: set with `npx wrangler secret put <NAME> --env <tree>`
   `TOKEN_SECRET_PREVIOUS` for an hour, then remove it.
 - `RESEND_API_KEY`: sends the invite and password emails.
 
-To generate `MEDIA_LINK_SECRET` or `TOKEN_SECRET`, you can use `openssl rand -base64 32` or use an [online tool](https://it-tools.tech/token-generator).
+To generate `MEDIA_LINK_SECRET` or `TOKEN_SECRET`, you can use `openssl rand -base64 32` or use an [online tool](https://it-tools.tech/token-generator). Note that the `MEDIA_LINK_SECRET` is still used for encryption, is `VIEWER_PUBLIC` is set to `true`, but it is not verified at server side.
 
 ### `d1_databases`
 

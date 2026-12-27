@@ -179,7 +179,7 @@
     <string name="problem_relative_no_name">Geef een voornaam of een achternaam</string>
     <string name="problem_relative_family">Alleen een kind of een partner komt in een gekozen gezin</string>
     <string name="problem_media_title_too_long">Een titel kan hoogstens %1$d tekens hebben</string>
-    <string name="problem_media_too_large">Het bestand is groter dan %1$d MB</string>
+    <string name="problem_media_too_large">Het bestand is groter dan %1$d bytes</string>
     <string name="event_new">Nieuwe gebeurtenis</string>
     <string name="event_title">Gebeurtenis</string>
     <string name="label_for">Voor</string>

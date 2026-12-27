@@ -11,7 +11,8 @@
     "WORKER_URL": "http://localhost:8787",
     "SITE_NAME": "Family tree <tree>",
     "MAIL_FROM": "Family tree <tree@verified.domain>",
-    "STUDIO_URL": ""
+    "STUDIO_URL": "",
+    "MAX_MEDIA_BYTES": 4194304
   },
   "d1_databases": [
     {
@@ -78,12 +79,13 @@
       },      
       "vars": {
         "ALLOWED_ORIGIN": "", // optional
-        "VIEWER_PUBLIC": "true", // optional
+        "VIEWER_PUBLIC": true, // optional, it should be a boolean
         "WORKER_URL": "https://aitona-bach.YOURNAME.workers.dev",
         "FIRST_ADMIN_EMAIL": "YOURNAME@example.com",
         "SITE_NAME": "Bach Family Tree",
         "MAIL_FROM": "Bach Family Tree <bach@example.com>",
-        "STUDIO_URL": "" // optional
+        "STUDIO_URL": "", // optional
+        "MAX_MEDIA_BYTES": 4194304 // optional, a number: the largest media file in bytes
       },
       "d1_databases": [
         {
