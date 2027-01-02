@@ -28,6 +28,7 @@ import org.barend.aitona.foundation.MessageStore
 import org.barend.aitona.foundation.LocalStorage
 import org.barend.aitona.foundation.StorageEntries
 import org.barend.aitona.charts.ChartTab
+import org.barend.aitona.charts.FAMILY_GENERATIONS
 import org.barend.aitona.foundation.isEditConflict
 import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.foundation.UrlRequests
@@ -55,6 +56,9 @@ import org.barend.aitona.person.scaledDown
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.barend.aitona.person.MediaDraft
+import org.barend.aitona.person.canHaveDisplay
+import org.barend.aitona.person.contentTypeOf
+import org.barend.aitona.person.proposedMediaTitle
 import org.barend.aitona.person.MediaPersonRequest
 import org.barend.aitona.person.PersonMedia
 import org.barend.aitona.person.RelativeDraft
@@ -62,7 +66,10 @@ import org.barend.aitona.person.RelativeKind
 import org.barend.aitona.person.AddRelativeResponse
 import org.barend.aitona.person.DeleteIndividualRequest
 import org.barend.aitona.person.DeleteIndividualResponse
+import org.barend.aitona.foundation.DroppedFile
 import org.barend.aitona.foundation.PickedFile
+import org.barend.aitona.resources.message_media_added
+import org.barend.aitona.resources.message_media_skipped
 import org.barend.aitona.foundation.pickFile as platformPickFile
 import org.barend.aitona.person.NoteDraft
 import org.barend.aitona.person.NoteTarget
@@ -165,6 +172,8 @@ data class TreeUiState(
     val genealogy: Genealogy? = null,
     /** The chart shown in the charts */
     val chart: ChartTab = ChartTab.Fan,
+    /** The generations shown in the family chart */
+    val familyGenerations: Int = FAMILY_GENERATIONS,
 ) {
     val selectedRow: OutlineRow? get() = rows.firstOrNull { it.key == selectedKey }
 
@@ -200,6 +209,7 @@ sealed interface TreeAction {
     data object Left : TreeAction
     data class SetNodeText(val nodeText: NodeText) : TreeAction
     data class ShowChart(val chart: ChartTab) : TreeAction
+    data class SetFamilyGenerations(val generations: Int) : TreeAction
     /** The ancestors of the selected individual */
     data object ShowPedigree : TreeAction
     data object ShowDescendants : TreeAction
@@ -269,6 +279,8 @@ sealed interface TreeAction {
     data object CancelRepository : TreeAction
     /** Choose a file to upload for the selected individual; the editor opens with it */
     data object AddMedia : TreeAction
+    /** Images dropped on the media tab of the selected individual: each is added at once */
+    data class AddDroppedMedia(val files: List<DroppedFile>) : TreeAction
     /** Edit a media file of the selected individual, by its multimedia object */
     data class EditMedia(val id: Int) : TreeAction
     /** In the image viewer: another title for the image shown, or remove it */
@@ -431,7 +443,8 @@ class TreeViewModel(
             viewModelScope.launch {
                 val nodeText = storage.get(StorageEntries.NODE_TEXT)
                 val chart = storage.get(StorageEntries.CHART)
-                treeUiState.update { it.copy(nodeText = nodeText ?: it.nodeText, chart = chart ?: it.chart) }
+                val generations = storage.get(StorageEntries.GENERATIONS)
+                treeUiState.update { it.copy(nodeText = nodeText ?: it.nodeText, chart = chart ?: it.chart, familyGenerations = generations ?: it.familyGenerations) }
                 reload(keep = storage.get(StorageEntries.INDIVIDUAL))
                 keepSelection(storage)
             }
@@ -454,6 +467,10 @@ class TreeViewModel(
         is TreeAction.ShowChart -> {
             treeUiState.update { it.copy(chart = action.chart) }
             store { set(StorageEntries.CHART, action.chart) }
+        }
+        is TreeAction.SetFamilyGenerations -> {
+            treeUiState.update { it.copy(familyGenerations = action.generations) }
+            store { set(StorageEntries.GENERATIONS, action.generations) }
         }
         TreeAction.ShowPedigree -> showPedigree()
         TreeAction.ShowDescendants -> showDescendants()
@@ -526,6 +543,7 @@ class TreeViewModel(
         TreeAction.DeleteRepository -> deleteRepository()
         TreeAction.CancelRepository -> treeUiState.update { it.copy(repositoryDraft = null) }
         TreeAction.AddMedia -> addMedia()
+        is TreeAction.AddDroppedMedia -> addDroppedMedia(action.files)
         is TreeAction.AddRelative -> treeUiState.update { state -> state.copy(relativeDraft = newRelative(action.kind)) }
         is TreeAction.ChangeRelative -> treeUiState.update { it.copy(relativeDraft = action.draft) }
         TreeAction.SaveRelative -> saveRelative()
@@ -1267,6 +1285,39 @@ class TreeViewModel(
             } ?: return@launch
             pickedFile = file
             treeUiState.update { it.copy(mediaDraft = MediaDraft.new(individual, file.name, file.bytes.size.toLong())) }
+        }
+    }
+
+    /**
+     * Images dropped on the media tab: each is added at once, its name the title (the editor is for
+     * the details). Files that are not images, or too large, are skipped and counted.
+     */
+    private fun addDroppedMedia(files: List<DroppedFile>) {
+        val individual = treeUiState.value.person?.id ?: return
+        val accepted = files.filter { canHaveDisplay(contentTypeOf(it.name)) && MediaDraft.new(individual, it.name, it.byteCount).problem == null }
+        val skipped = files.size - accepted.size
+        if (accepted.isEmpty()) {
+            if (skipped > 0) messages.show(Res.string.message_media_skipped, skipped)
+            return
+        }
+        viewModelScope.launch {
+            var added = 0
+            for (file in accepted) {
+                val bytes = runCatching { file.readBytes() }.getOrNull()
+                if (bytes == null) {
+                    messages.show(Res.string.message_not_read, file.name, isError = true)
+                    continue
+                }
+                gateway.addMedia(individual, file.name, proposedMediaTitle(file.name), null, bytes).fold(
+                    onSuccess = { person ->
+                        added++
+                        personSaved(person)
+                    },
+                    onFailure = { error -> editFailed(error) },
+                )
+            }
+            if (added > 0) messages.show(Res.string.message_media_added, added)
+            if (skipped > 0) messages.show(Res.string.message_media_skipped, skipped)
         }
     }
 

@@ -8,6 +8,7 @@ import org.barend.aitona.tree.TreeIndividual
 import org.barend.aitona.tree.TreePortrait
 import kotlin.math.max
 import kotlin.math.min
+import org.barend.aitona.foundation.displayedDate
 
 // The family chart: the selected individual at the top, their descendants below, a generation
 // per row. Each card is someone with all their partners: person | partner 1 | partner 2 | …,
@@ -116,8 +117,8 @@ data class FamilyChartLayout(
  * a bare "†" when they died at a date not known; nothing for what is not known.
  */
 fun familyDates(individual: TreeIndividual): List<String> = listOfNotNull(
-    individual.birth?.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "* $it" },
-    individual.death?.let { death -> death.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "† $it" } ?: "†" },
+    individual.birth?.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "* ${displayedDate(it)}" },
+    individual.death?.let { death -> death.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "† ${displayedDate(it)}" } ?: "†" },
 )
 
 /**
@@ -132,7 +133,7 @@ fun familyEventTexts(family: TreeFamily?): List<String> {
 }
 
 private fun marriedSymbol(symbol: String, event: TreeEvent): String =
-    event.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "$symbol $it" } ?: symbol
+    event.date?.trim()?.takeIf { it.isNotEmpty() }?.let { "$symbol ${displayedDate(it)}" } ?: symbol
 
 /**
  * The chart of [rootId] and their descendants, [generations] rows deep; null for an unknown

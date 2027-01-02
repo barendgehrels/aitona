@@ -1,5 +1,6 @@
 package org.barend.aitona.tree
 
+import org.barend.aitona.gedcom.ExportRequest
 import org.barend.aitona.person.CitationTarget
 import org.barend.aitona.person.MediaDraft
 import org.barend.aitona.person.PersonCitation
@@ -62,7 +63,10 @@ import org.barend.aitona.person.UnlinkRequest
 import org.barend.aitona.person.SortChildrenRequest
 import org.barend.aitona.person.DeleteIndividualRequest
 import org.barend.aitona.person.DeleteIndividualResponse
+import org.barend.aitona.foundation.DroppedFile
+import org.barend.aitona.person.proposedMediaTitle
 import org.barend.aitona.foundation.PickedFile
+import org.barend.aitona.foundation.ServiceSettings
 import org.barend.aitona.person.NoteEdit
 import org.barend.aitona.person.NoteRequest
 import org.barend.aitona.person.NoteTarget
@@ -323,7 +327,7 @@ private class FakeTreeGateway(var result: Result<Genealogy>) : TreeGateway {
 
     override suspend fun media(sha256: String, variant: String): Result<ByteArray> = Result.failure(Exception("no media"))
 
-    override suspend fun exportGedcom(): Result<ExportedFile> = Result.success(ExportedFile("aitona-2026-12-06.ged", "0 HEAD\n0 TRLR\n"))
+    override suspend fun exportGedcom(request: ExportRequest): Result<ExportedFile> = Result.success(ExportedFile("aitona-2026-12-06.ged", "0 HEAD\n0 TRLR\n"))
 
     override suspend fun mediaLink(sha256: String): Result<String> =
         Result.success("https://service/media/$sha256/original?expires=1&signature=s")
@@ -357,19 +361,23 @@ class TreeViewModelTest {
         storage.set(StorageEntries.INDIVIDUAL, 3)
         storage.set(StorageEntries.NODE_TEXT, NodeText.ID)
         storage.set(StorageEntries.CHART, ChartTab.Pedigree)
+        storage.set(StorageEntries.GENERATIONS, 3)
         val viewModel = TreeViewModel(FakeTreeGateway(Result.success(Genealogy(sampleTree))), MessageStore(), storage = storage)
         advanceUntilIdle()
         assertEquals("d/1/3", state(viewModel).selectedKey)   // Joe, under Robert, opened
         assertEquals(NodeText.ID, state(viewModel).nodeText)
         assertEquals(ChartTab.Pedigree, state(viewModel).chart)
+        assertEquals(3, state(viewModel).familyGenerations)
 
         viewModel.onAction(TreeAction.Up)
         viewModel.onAction(TreeAction.SetNodeText(NodeText.NAME))
         viewModel.onAction(TreeAction.ShowChart(ChartTab.Family))
+        viewModel.onAction(TreeAction.SetFamilyGenerations(5))
         advanceUntilIdle()
         assertEquals(1, storage.get(StorageEntries.INDIVIDUAL))
         assertEquals(NodeText.NAME, storage.get(StorageEntries.NODE_TEXT))
         assertEquals(ChartTab.Family, storage.get(StorageEntries.CHART))
+        assertEquals(5, storage.get(StorageEntries.GENERATIONS))
     }
 
     @Test
@@ -823,6 +831,37 @@ class TreeViewModelTest {
         // Nor a repository a source names
         viewModel.onAction(TreeAction.EditRepository(1))
         assertFalse(state(viewModel).repositoryDraft!!.canDelete)
+    }
+
+    @Test
+    fun imagesDroppedOnTheMediaTabAreAddedOneByOne() = runTest(dispatcher) {
+        val gateway = FakeTreeGateway(Result.success(Genealogy(sampleTree)))
+        val viewModel = TreeViewModel(gateway, MessageStore(), pickFile = { null })
+        advanceUntilIdle()
+        val read = mutableListOf<String>()
+        fun dropped(name: String, size: Long = 3) = DroppedFile(name, size) {
+            read += name
+            ByteArray(3)
+        }
+
+        viewModel.onAction(
+            TreeAction.AddDroppedMedia(
+                listOf(
+                    dropped("opa_1920.jpg"),
+                    dropped("notes.txt"),                                  // not an image: skipped
+                    dropped("huge.png", ServiceSettings.maxMediaBytes + 1), // too large: skipped
+                    dropped("wedding.png"),
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(
+            listOf(Triple(1, "opa_1920.jpg", "opa 1920"), Triple(1, "wedding.png", proposedMediaTitle("wedding.png"))),
+            gateway.addedMedia,
+        )
+        // Only the accepted files were read
+        assertEquals(listOf("opa_1920.jpg", "wedding.png"), read)
+        assertEquals(null, state(viewModel).mediaDraft)
     }
 
     private fun noteItem(viewModel: TreeViewModel, id: Int): NoteItem = allNotes(state(viewModel).person!!).first { it.note.id == id }

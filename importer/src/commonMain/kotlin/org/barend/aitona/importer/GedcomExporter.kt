@@ -8,6 +8,11 @@ class ExportOptions(
     val date: String = "",
     /** HEAD.FILE: the name the file gets */
     val fileName: String = "",
+    /**
+     * Writes the sources, repositories, objects and notes only where a record refers to them (a
+     * branch), and not all of them (the whole database)
+     */
+    val referencedOnly: Boolean = false,
 )
 
 /** A date as GEDCOM writes it: 6 DEC 2026 */
@@ -70,14 +75,35 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
     private val references = records(S.REFN)
     private val others = records(S.OTHER)
 
+    /** The records of sources, repositories, objects and notes still to write, in the order they were found */
+    private val pending = ArrayDeque<Pair<Table, Row>>()
+    private val queued = HashSet<Pair<Table, Int>>()
+
+    /** Queues a record of [table] to be written, once */
+    private fun want(table: Table, row: Row) {
+        if (queued.add(table to row.id())) pending.add(table to row)
+    }
+
     fun export(): String {
         header()
+        if (!options.referencedOnly) {
+            for (source in sources.values) want(S.SOUR, source)
+            for (repository in repositories.values) want(S.REPO, repository)
+            for (obje in objects.values) want(S.OBJE, obje)
+            for (note in notes.values) want(S.NOTE, note)
+        }
         for (indi in individuals.values) individual(indi)
         for (family in families.values) family(family)
-        for (source in sources.values) source(source)
-        for (repository in repositories.values) repository(repository)
-        for (obje in objects.values) if (obje.isRecord()) objectRecord(obje)
-        for (note in notes.values) if (note.isNoteRecord()) noteRecord(note)
+        // Writing a record can queue others (a source's repository): the queue is done before the trailer
+        while (pending.isNotEmpty()) {
+            val (table, row) = pending.removeFirst()
+            when (table) {
+                S.SOUR -> source(row)
+                S.REPO -> repository(row)
+                S.OBJE -> if (row.isRecord()) objectRecord(row)
+                S.NOTE -> if (row.isNoteRecord()) noteRecord(row)
+            }
+        }
         submitter()
         out.line(0, "TRLR")
         return out.text()
@@ -478,6 +504,7 @@ class GedcomExporter(private val rowsOf: (Table) -> List<Row>, private val optio
         private val made = HashMap<Pair<Table, Int>, String>()
 
         fun of(table: Table, row: Row): String {
+            if (table == S.SOUR || table == S.REPO || table == S.OBJE || table == S.NOTE) want(table, row)
             row.text("xref_id")?.takeIf { it.isNotBlank() }?.let { return it }
             return made.getOrPut(table to row.id()) {
                 val prefix = PREFIXES.getValue(table)

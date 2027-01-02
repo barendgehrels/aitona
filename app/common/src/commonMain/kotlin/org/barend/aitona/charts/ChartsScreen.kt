@@ -22,10 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +76,11 @@ fun ChartsScreen(viewModel: TreeViewModel, modifier: Modifier = Modifier) {
                 rootId == null -> Text(stringResource(Res.string.charts_no_one), Modifier.padding(24.dp))
                 tab == ChartTab.Fan -> FanTab(genealogy, rootId, onSelect)
                 tab == ChartTab.Pedigree -> PedigreeTab(genealogy, rootId, onSelect)
-                else -> FamilyTab(genealogy, rootId, uiState.portraits, { viewModel.onAction(TreeAction.LoadPortrait(it)) }, onSelect)
+                else -> FamilyTab(
+                    genealogy, rootId, uiState.portraits, { viewModel.onAction(TreeAction.LoadPortrait(it)) }, onSelect,
+                    generations = uiState.familyGenerations,
+                    onChooseGenerations = { viewModel.onAction(TreeAction.SetFamilyGenerations(it)) },
+                )
             }
         }
     }
@@ -135,15 +137,16 @@ private fun FamilyTab(
     portraits: Map<TreePortrait, ImageBitmap>,
     onLoadPortrait: (TreePortrait) -> Unit,
     onSelect: (Int) -> Unit,
+    generations: Int,
+    onChooseGenerations: (Int) -> Unit,
 ) {
     val width = rememberTextWidth()
-    var generations by rememberSaveable { mutableIntStateOf(FAMILY_GENERATIONS) }
     val layout = remember(genealogy, rootId, width, generations) { familyLayout(genealogy.shownIn(USE_FAMILY, rootId), rootId, width, generations) } ?: return
     ZoomableChart(
         title = stringResource(Res.string.charts_family_title, nameOf(genealogy, rootId)),
         rootId = rootId,
         maxZoom = FAMILY_MAX_ZOOM,
-        extra = { GenerationsChoice(generations) { generations = it } },
+        extra = { GenerationsChoice(generations, onChooseGenerations) },
     ) { zoom, pan, onTransform, modifier ->
         FamilyChart(
             layout, portraits, onLoadPortrait, zoom, pan, onTransform,

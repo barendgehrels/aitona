@@ -1,46 +1,44 @@
 package org.barend.aitona.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import org.barend.aitona.resources.nav_tree
-import org.barend.aitona.resources.settings_account
-import org.barend.aitona.resources.users_title
-import org.jetbrains.compose.resources.StringResource
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.barend.aitona.foundation.MessageStore
+import org.barend.aitona.foundation.ServiceSettings
 import org.barend.aitona.foundation.PageColumn
-import org.barend.aitona.foundation.canSaveFiles
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.nav_settings
-import org.barend.aitona.resources.settings_export_text
+import org.barend.aitona.resources.nav_tree
+import org.barend.aitona.resources.settings_account
 import org.barend.aitona.resources.settings_export_title
-import org.barend.aitona.resources.settings_export_unavailable
 import org.barend.aitona.resources.settings_reload_text
 import org.barend.aitona.resources.tree_export_gedcom
 import org.barend.aitona.resources.tree_reload
-import org.barend.aitona.resources.tree_exporting
+import org.barend.aitona.resources.users_title
+import org.barend.aitona.tree.RelationLink
 import org.barend.aitona.tree.TreeGateway
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -59,9 +57,11 @@ fun SettingsScreen(
     gedcomActions: @Composable () -> Unit = {},
     /** Loads the tree and the documents anew */
     onReload: () -> Unit = {},
+    /** The person selected in the tree (with the name), for an export of a branch around them */
+    selectedPerson: RelationLink? = null,
 ) {
     val uiState by viewModel.settingsUiState.collectAsState()
-    SettingsContent(uiState, viewModel::onAction, modifier, account, users, gedcomActions, onReload)
+    SettingsContent(uiState, viewModel::onAction, modifier, account, users, gedcomActions, onReload, selectedPerson)
 }
 
 private enum class SettingsTab { Account, Tree, Users }
@@ -76,6 +76,7 @@ fun SettingsContent(
     users: (@Composable (Modifier) -> Unit)? = null,
     gedcomActions: @Composable () -> Unit = {},
     onReload: () -> Unit = {},
+    selectedPerson: RelationLink? = null,
 ) {
     val tabs = listOfNotNull(
         SettingsTab.Account.takeIf { account != null },
@@ -98,7 +99,7 @@ fun SettingsContent(
         val content = Modifier.fillMaxWidth().weight(1f)
         when (tab) {
             SettingsTab.Account -> PageColumn(content) { account?.invoke() }
-            SettingsTab.Tree -> PageColumn(content) { TreeSettings(uiState, onAction, gedcomActions, onReload) }
+            SettingsTab.Tree -> PageColumn(content) { TreeSettings(uiState, onAction, gedcomActions, onReload, selectedPerson) }
             SettingsTab.Users -> users?.invoke(content)
         }
     }
@@ -117,26 +118,23 @@ private fun TreeSettings(
     onAction: (SettingsAction) -> Unit,
     gedcomActions: @Composable () -> Unit,
     onReload: () -> Unit,
+    /** The person selected in the tree: the branches of an export are around them */
+    selectedPerson: RelationLink?,
 ) {
+    // Without GEDCOM (HAS_GEDCOM): no export and no import; the media upload of gedcomActions stays
+    val hasGedcom = ServiceSettings.config.collectAsState().value.hasGedcom
     Text(stringResource(Res.string.tree_reload), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(Res.string.settings_reload_text), style = MaterialTheme.typography.bodyMedium)
     OutlinedButton(onClick = onReload) { Text(stringResource(Res.string.tree_reload)) }
-    HorizontalDivider()
-    Text(stringResource(Res.string.settings_export_title), style = MaterialTheme.typography.titleMedium)
-    Text(stringResource(Res.string.settings_export_text), style = MaterialTheme.typography.bodyMedium)
-    if (!canSaveFiles) {
-        Text(
-            stringResource(Res.string.settings_export_unavailable),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    if (hasGedcom) {
+        HorizontalDivider()
+        Text(stringResource(Res.string.settings_export_title), style = MaterialTheme.typography.titleMedium)
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canSaveFiles) {
-            OutlinedButton(onClick = { onAction(SettingsAction.ExportGedcom) }, enabled = !uiState.isExporting) {
-                Text(stringResource(if (uiState.isExporting) Res.string.tree_exporting else Res.string.tree_export_gedcom))
-            }
+        if (hasGedcom) {
+            OutlinedButton(onClick = { onAction(SettingsAction.OpenExport) }) { Text(stringResource(Res.string.tree_export_gedcom)) }
         }
         gedcomActions()
     }
+    if (hasGedcom && uiState.isExportOpen) ExportDialog(uiState, onAction, selectedPerson)
 }

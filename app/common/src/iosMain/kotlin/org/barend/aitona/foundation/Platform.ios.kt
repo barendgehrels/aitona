@@ -1,5 +1,7 @@
 package org.barend.aitona.foundation
 
+import androidx.compose.ui.Modifier
+
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
@@ -29,10 +31,5 @@ actual fun platformStore(appName: String): KeyValueStore {
     return DataStoreKeyValueStore.at(path)
 }
 
-actual val canSaveFiles: Boolean = false
-
-actual suspend fun saveTextFile(name: String, text: String): String? = null
-
-actual val canPickFiles: Boolean = false
-
-actual suspend fun pickFile(): PickedFile? = null
+/** No drag and drop on the phones */
+actual fun Modifier.fileDrop(onDrop: (List<DroppedFile>) -> Unit): Modifier = this

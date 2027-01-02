@@ -120,10 +120,13 @@ The details of one individual (names, ids, events, notes, media), on the same co
 ```
 curl -X POST -H "Authorization: Bearer <ACCESS_TOKEN>" -d '{"id":12}' http://localhost:8787/person
 ```
-The whole tree as a GEDCOM 5.5.1 file (UTF-8), on the same condition (the apps' "Export
+The tree as a GEDCOM 5.5.1 file (UTF-8): everyone by default, or a branch around a person with
+`scope=descendants` or `scope=ascendants` and `person=<id>`; the switches `media` (off by default),
+`notes` and `sources` (on) are 1 or 0. The same condition (the apps' "Export
 GEDCOM"; offline from a database: `gedcom-cli --export <database.sqlite> <output.ged>`):
 ```
 curl -H "Authorization: Bearer <ACCESS_TOKEN>" -o tree.ged http://localhost:8787/export
+curl -H "Authorization: Bearer <ACCESS_TOKEN>" -o branch.ged "http://localhost:8787/export?scope=descendants&person=12&media=0&notes=1&sources=1"
 ```
 
 The export is read by [Gramps](https://gramps-project.org) (checked with a tree of a few thousand
@@ -302,6 +305,69 @@ with EDIT. The stored file stays.
 A file is looked for as written, relative to the GEDCOM file, and in `--media-dir` by its path or
 by its name only (for old paths such as `C:\Photos\opa.jpg`). Files that are not found are
 listed. For the deployed service, first `npx wrangler r2 bucket create aitona-media`.
+
+### Transfer tokens and downloading the media (planned)
+
+The CLI uploads and downloads media with a **transfer token**, in `AITONA_TRANSFER_TOKEN`. It
+replaces the upload token: a new table `ai_transfer_tokens`, and the old `ai_upload_tokens` stays
+until a later migration drops it, when no transfer is in flight. Tokens are stored as hashes,
+one per user and purpose, and are checked on every request: the user must still be active and
+have the permission of the purpose.
+
+| Purpose | Used for | Permission to get it | Permission to use it |
+|---|---|---|---|
+| `upload` | `--upload-media`, `POST /media`, `/person/media` | `UPLOAD_MEDIA` | `UPLOAD_MEDIA` (and `EDIT` for `/person/media`) |
+| `download` | `--download-media`, the list and the originals | `VIEW_MEDIA` | `VIEW_MEDIA` |
+
+`POST /transfer_token {purpose}` issues one, valid for six hours (`TRANSFER_TOKEN_SECONDS`, as the
+upload token now). A token of one purpose is refused for the other: a download token can't
+write. The table is generated from `Schema.kt` like the others (a migration, see "Migrations").
+
+Open: the permission is named in the plan as `TRANSFER_MEDIA`, but `VIEW_MEDIA` is already
+granted to every user (`Permission.kt`), so a separate permission would only be a flag per user
+(a column in `ai_users`). The table above uses `VIEW_MEDIA`; say if a flag is wanted.
+
+```
+export AITONA_TRANSFER_TOKEN=<transfer token>
+cli/build/install/gedcom-cli/bin/gedcom-cli --download-media http://localhost:8787 [--media-dir <directory>]
+```
+It writes each original under `--media-dir` (default `media`), and a manifest `media.csv` with the
+SHA-256, the path as the GEDCOM file writes it, and the name on disk. It downloads only the
+files that are missing or whose SHA-256 differs, so a second run is cheap.
+
+Why:
+
+- **The list is in D1:** `ai_media` has a row per file path, with `sha256`, `file` and `r2_key`.
+  A `DISTINCT` on `sha256` gives each stored file once (see "Media files": one SHA-256 can be
+  under several paths).
+- **The download is not rate limited:** `GET /media/<sha256>/original` streams from R2 with no
+  limiter. Only the list endpoint is limited (`EXPORT_LIMITER`, as `/export`).
+- **Not the 5-minute links:** a signed link (`POST /media/link`) would expire 5 minutes after it
+  was made, and making one per file needs a call each, which `READ_LIMITER` limits per user.
+- **Not a generated shell script:** the CLI handles the token's lifetime, the failed files and the
+  names. A script would have to refresh a one-hour access token.
+
+Service changes:
+
+- **The list** `GET /media/list`: `{sha256, file}` for each distinct file, with a download token or
+  `VIEW_MEDIA`; limited by `EXPORT_LIMITER`. It returns paths only, never bytes.
+- **The reads** (the list and the originals) accept a download token as well as an access token.
+  A transfer token is refused on the write endpoints.
+- **The links:** `gc_OBJE.gcFILE` matches `ai_media.file` by its text (see "Planned: links by id" in
+  `SCHEMA.md`). The download uses `ai_media` only, so it is not affected by that plan.
+
+Tests:
+
+- **Purpose:** a download token gets 200 on the list and the originals, and is refused on
+  `POST /media` and `/person/media`; an upload token is refused on the list.
+- **Issuance:** `download` needs `VIEW_MEDIA` only; `upload` still needs `UPLOAD_MEDIA`.
+- **Blocked or deleted users:** their token stops working on the next request.
+- **Expiry:** a token past its `expires_at` gets a 401.
+- **Integrity (CLI, against `wrangler dev`):** each downloaded file's SHA-256 matches the list, and
+  a second run downloads nothing.
+
+File names: the CLI sanitizes the basename and adds the start of the SHA-256 on a clash; the
+manifest keeps the original path.
 
 ## Where a record is used
 

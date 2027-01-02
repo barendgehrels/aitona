@@ -17,6 +17,10 @@ external interface Env {
     val PASSWORD_ITERATIONS: String?  // var, optional: PBKDF2 iterations, 100,000 by default
     val ALLOW_REPLACING_IMPORT: Boolean? // var, optional: true allows an import that replaces all data, also when there is data
     val MAX_MEDIA_BYTES: Int?         // var, optional: the largest media file in bytes, 4 MB (4194304) by default
+    val HAS_NOTES: Boolean?           // var, optional: false hides the notes; true by default
+    val HAS_SOURCES: Boolean?         // var, optional: false hides the sources; true by default
+    val HAS_DOCUMENTS: Boolean?       // var, optional: false hides the documents; true by default
+    val HAS_GEDCOM: Boolean?          // var, optional: false hides the GEDCOM export and import; true by default
     val TOKEN_SECRET: String?         // secret: signs the access tokens
     val TOKEN_SECRET_PREVIOUS: String? // secret, only while rotating: the tokens of the old one stay valid
     val RESEND_API_KEY: String?       // secret: sends the emails; locally optional (then to the log)

@@ -35,6 +35,7 @@ import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.documents_empty
 import org.barend.aitona.resources.nav_documents
 import org.jetbrains.compose.resources.stringResource
+import org.barend.aitona.foundation.displayedDate
 
 /** Newsletters and other documents, from R2: tap one to open it outside the app */
 @Composable
@@ -144,7 +145,7 @@ private fun DocumentRow(document: DocumentEntry, isOpening: Boolean, onOpen: () 
                 document.language?.takeIf { it.isNotBlank() }?.let { LanguageFlag(it) }
             }
             document.date?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(displayedDate(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             document.description?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium)

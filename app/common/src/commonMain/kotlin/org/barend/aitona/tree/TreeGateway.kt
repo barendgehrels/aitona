@@ -5,6 +5,7 @@ import org.barend.aitona.person.MediaLinkResponse
 import org.barend.aitona.person.PATH_MEDIA_LINK
 import org.barend.aitona.foundation.NetworkClient
 import org.barend.aitona.foundation.SessionStore
+import org.barend.aitona.gedcom.ExportRequest
 import org.barend.aitona.gedcom.PATH_EXPORT
 import org.barend.aitona.person.DeleteEventRequest
 import org.barend.aitona.person.DeleteNoteRequest
@@ -155,7 +156,7 @@ interface TreeGateway {
     suspend fun media(sha256: String, variant: String): Result<ByteArray>
 
     /** The whole tree as a GEDCOM file: its name and its text */
-    suspend fun exportGedcom(): Result<ExportedFile>
+    suspend fun exportGedcom(request: ExportRequest): Result<ExportedFile>
 
     /** A short-lived URL of an original, to open it outside the app (which cannot send the token) */
     suspend fun mediaLink(sha256: String): Result<String>
@@ -297,8 +298,8 @@ class CloudTreeGateway(private val session: SessionStore) : TreeGateway {
         NetworkClient.postJson<MediaPersonRequest, PersonResponse>(PATH_PERSON_MEDIA_PERSON, request, idToken)
     }
 
-    override suspend fun exportGedcom(): Result<ExportedFile> = session.withReadToken { idToken ->
-        NetworkClient.getTextFile(PATH_EXPORT, idToken).map { (name, text) -> ExportedFile(name ?: "aitona.ged", text) }
+    override suspend fun exportGedcom(request: ExportRequest): Result<ExportedFile> = session.withReadToken { idToken ->
+        NetworkClient.getTextFile("$PATH_EXPORT${request.query()}", idToken).map { (name, text) -> ExportedFile(name ?: "aitona.ged", text) }
     }
 
     // Opened in the browser, which can't send the token: needs a signed link (step 4 of the plan)

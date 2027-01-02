@@ -118,14 +118,14 @@ object PersonQuery {
               'id', o.id, 'title', o.gcTITL, 'file', o.gcFILE, 'form', o.gcFORM, 'date', o.gcDate,
               'sha256', o.sha256, 'contentType', o.content_type,
               'display', CASE WHEN o.display_key IS NULL THEN json('false') ELSE json('true') END,
-              'width', o.width, 'height', o.height,
+              'width', o.width, 'height', o.height, 'byteCount', o.byte_count,
               'shared', CASE WHEN (${objectUses("o.id")}) > 1 THEN json('true') ELSE json('false') END,
               'portrait', CASE WHEN o.is_portrait = 1 THEN json('true') ELSE json('false') END,
               'crop', ${cropObject("o")},
               'notes', ${notesOf(S.LINK_OBJE_NOTE, "obje_id", "o.id")},
               'people', $mediaPeople))
             FROM (SELECT o.id, o.gcTITL, o.gcFILE, o.gcFORM, o.gcDate,
-                         m.sha256, m.content_type, m.display_key, m.width, m.height,
+                         m.sha256, m.content_type, m.display_key, m.width, m.height, m.byte_count,
                          l.is_portrait, l.crop_x, l.crop_y, l.crop_w, l.crop_h
                   FROM ${S.LINK_INDI_OBJE.name} l
                   JOIN ${S.OBJE.name} o ON o.id = l.obje_id

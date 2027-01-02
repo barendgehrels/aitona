@@ -63,4 +63,13 @@ class ExportTest {
         assertEquals("aitona-2026-12-06.ged", fileNameOfDisposition("attachment; filename=\"aitona-2026-12-06.ged\""))
         assertEquals(null, fileNameOfDisposition(null))
     }
+
+    @Test
+    fun theQueryOfAnExportIsParsedBack() {
+        val request = ExportRequest(ExportScope.DESCENDANTS, person = 12, media = true, notes = false, sources = true)
+        assertEquals("?scope=descendants&person=12&media=1&notes=0&sources=1", request.query())
+        val parameters = request.query().removePrefix("?").split("&").associate { it.substringBefore('=') to it.substringAfter('=') }
+        assertEquals(request, exportRequestOf { parameters[it] })
+        assertEquals(ExportRequest(), exportRequestOf { null })
+    }
 }

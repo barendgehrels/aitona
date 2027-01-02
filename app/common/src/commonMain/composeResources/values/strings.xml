@@ -84,6 +84,8 @@
     <string name="message_exported_to">Exported to %1$s</string>
     <string name="message_not_saved">Not saved: %1$s</string>
     <string name="message_not_read">Not read: %1$s</string>
+    <string name="message_media_added">%1$d images added</string>
+    <string name="message_media_skipped">%1$d files skipped: not an image, or too large</string>
     <string name="message_relative_added">%1$s was added</string>
     <string name="message_new_relative_added">The new relative was added</string>
     <string name="message_deleted">%1$s was deleted</string>
@@ -383,8 +385,16 @@
     <string name="settings_account">Account</string>
     <string name="settings_reload_text">The tree and the documents anew from the service, with the changes made elsewhere.</string>
     <string name="settings_export_title">Export</string>
-    <string name="settings_export_text">The whole tree as a GEDCOM file.</string>
-    <string name="settings_export_unavailable">Exporting is possible in the desktop and web apps.</string>
+    <string name="settings_export_scope">What to export</string>
+    <string name="settings_export_scope_everyone">Everyone (the whole database)</string>
+    <string name="settings_export_scope_descendants">Descendants</string>
+    <string name="settings_export_scope_descendants_of">Descendants of ‘%1$s’</string>
+    <string name="settings_export_scope_ascendants">Ancestors</string>
+    <string name="settings_export_scope_ascendants_of">Ancestors of ‘%1$s’</string>
+    <string name="settings_export_scope_hint">Select a person in the tree to export a branch around them.</string>
+    <string name="settings_export_media">Objects (media)</string>
+    <string name="settings_export_notes">Notes</string>
+    <string name="settings_export_sources">Citations and sources</string>
 
     <!-- Sources and citations -->
     <string name="problem_citation_no_source">A citation needs a source</string>
@@ -575,4 +585,27 @@
     <string name="tree_left_out">Left out (%1$s)</string>
     <string name="media_no_preview">No preview available</string>
     <string name="note_target_image">Image: %1$s</string>
+    <!-- Dates as people read them (DateDisplay): short months, and a pattern per kind -->
+    <string name="month_short_1">Jan</string>
+    <string name="month_short_2">Feb</string>
+    <string name="month_short_3">Mar</string>
+    <string name="month_short_4">Apr</string>
+    <string name="month_short_5">May</string>
+    <string name="month_short_6">Jun</string>
+    <string name="month_short_7">Jul</string>
+    <string name="month_short_8">Aug</string>
+    <string name="month_short_9">Sep</string>
+    <string name="month_short_10">Oct</string>
+    <string name="month_short_11">Nov</string>
+    <string name="month_short_12">Dec</string>
+    <string name="date_pattern_exact">%1$s</string>
+    <string name="date_pattern_about">about %1$s</string>
+    <string name="date_pattern_before">before %1$s</string>
+    <string name="date_pattern_after">after %1$s</string>
+    <string name="date_pattern_from">from %1$s</string>
+    <string name="date_pattern_until">until %1$s</string>
+    <string name="date_pattern_between">between %1$s and %2$s</string>
+    <string name="date_pattern_from_to">from %1$s to %2$s</string>
+    <string name="date_pattern_estimated">estimated %1$s</string>
+    <string name="date_pattern_calculated">calculated %1$s</string>
 </resources>

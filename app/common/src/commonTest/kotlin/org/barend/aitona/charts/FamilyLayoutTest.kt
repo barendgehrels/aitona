@@ -58,10 +58,10 @@ class FamilyLayoutTest {
         val layout = familyLayout(genealogy, 1, width)!!
         val john = layout.cards.first()
         assertEquals(listOf(1, 2, 3), john.slots.map { it.id })
-        assertEquals(listOf("John Smith", "* 1 JAN 1900", "† 2 FEB 1970"), john.slots[0].lines.map { it.text })
+        assertEquals(listOf("John Smith", "* 1 Jan 1900", "† 2 Feb 1970"), john.slots[0].lines.map { it.text })
         // Mary's marriage under her caption; Alice has none
-        assertEquals("⚭ 12 MAY 1922", john.slots[1].lines.last().text)
-        assertEquals("† 2 FEB 1990", john.slots[2].lines.last().text)
+        assertEquals("⚭ 12 May 1922", john.slots[1].lines.last().text)
+        assertEquals("† 2 Feb 1990", john.slots[2].lines.last().text)
     }
 
     @Test
@@ -89,9 +89,9 @@ class FamilyLayoutTest {
         // Kate and Susan, by birth, after Peter; Ken has a portrait: a card of his own
         val group = layout.groups.first { group -> group.entries.any { it.id == 7 } }
         assertEquals(listOf(8, 7), group.entries.map { it.id })
-        assertEquals(listOf("Susan Smith", "* 1 JAN 1928", "† 2 FEB 1929"), group.entries[1].lines.map { it.text })
+        assertEquals(listOf("Susan Smith", "* 1 Jan 1928", "† 2 Feb 1929"), group.entries[1].lines.map { it.text })
         assertTrue(group.entries[1].y > group.entries[0].y)
-        assertEquals(listOf("Kate Smith", "* 1 JAN 1923"), group.entries[0].lines.map { it.text })
+        assertEquals(listOf("Kate Smith", "* 1 Jan 1923"), group.entries[0].lines.map { it.text })
         val peter = layout.cards.first { it.slots.first().id == 4 }
         assertTrue(peter.x < group.x)
         assertEquals(portrait, layout.cards.first { it.slots.first().id == 9 }.slots.first().portrait)
@@ -154,7 +154,7 @@ class FamilyLayoutTest {
             birth = TreeEvent("BET 12 SEP 1850 AND 13 OCT 1851"), death = TreeEvent(place = "London"),
         )
         val lines = familyLayout(Genealogy(TreeResponse(listOf(dates), emptyList())), 1, width)!!.cards.single().slots.single().lines
-        assertEquals(listOf("John Smith", "* BET 12 SEP 1850 AND 13 OCT 1851", "†"), lines.map { it.text })
+        assertEquals(listOf("John Smith", "* between 12 Sep 1850 and 13 Oct 1851", "†"), lines.map { it.text })
         assertTrue(lines[1].size < 5f && lines[1].size >= 3.5f)
         assertEquals(5f, lines[2].size)
     }
@@ -221,7 +221,7 @@ class FamilyLayoutTest {
         )
         val layout = familyLayout(women, 1, width)!!
         // More than two events: the second line holds the rest
-        assertEquals(listOf("⚭ 1 JAN 1925", "⚭ 5 MAY 1930 ÷ 2 FEB 1928"), layout.cards.first().slots[1].lines.takeLast(2).map { it.text })
+        assertEquals(listOf("⚭ 1 Jan 1925", "⚭ 5 May 1930 ÷ 2 Feb 1928"), layout.cards.first().slots[1].lines.takeLast(2).map { it.text })
     }
 
     @Test

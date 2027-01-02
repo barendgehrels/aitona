@@ -74,6 +74,8 @@
     <string name="message_exported_to">Esportato in %1$s</string>
     <string name="message_not_saved">Non salvato: %1$s</string>
     <string name="message_not_read">Non letto: %1$s</string>
+    <string name="message_media_added">%1$d immagini aggiunte</string>
+    <string name="message_media_skipped">%1$d file saltati: non un\'immagine, o troppo grandi</string>
     <string name="message_relative_added">%1$s è nell’albero</string>
     <string name="message_new_relative_added">La nuova persona è stata aggiunta</string>
     <string name="message_deleted">%1$s non è più nell’albero</string>
@@ -349,8 +351,16 @@
     <string name="settings_account">Account</string>
     <string name="settings_reload_text">L’albero e i documenti di nuovo dal server, con le modifiche fatte altrove.</string>
     <string name="settings_export_title">Esporta</string>
-    <string name="settings_export_text">L’intero albero come file GEDCOM.</string>
-    <string name="settings_export_unavailable">L’esportazione è possibile nelle app desktop e web.</string>
+    <string name="settings_export_scope">Cosa esportare</string>
+    <string name="settings_export_scope_everyone">Tutti (tutto il database)</string>
+    <string name="settings_export_scope_descendants">Discendenti</string>
+    <string name="settings_export_scope_descendants_of">Discendenti di ‘%1$s’</string>
+    <string name="settings_export_scope_ascendants">Antenati</string>
+    <string name="settings_export_scope_ascendants_of">Antenati di ‘%1$s’</string>
+    <string name="settings_export_scope_hint">Seleziona una persona nell\'albero per esportare un ramo intorno ad essa.</string>
+    <string name="settings_export_media">Oggetti (media)</string>
+    <string name="settings_export_notes">Note</string>
+    <string name="settings_export_sources">Citazioni e fonti</string>
 
     <!-- Sources and citations -->
     <string name="problem_citation_no_source">Una citazione ha bisogno di una fonte</string>
@@ -541,4 +551,27 @@
     <string name="tree_left_out">Esclusi (%1$s)</string>
     <string name="media_no_preview">Anteprima non disponibile</string>
     <string name="note_target_image">Immagine: %1$s</string>
+    <!-- Dates as people read them (DateDisplay): short months, and a pattern per kind -->
+    <string name="month_short_1">gen</string>
+    <string name="month_short_2">feb</string>
+    <string name="month_short_3">mar</string>
+    <string name="month_short_4">apr</string>
+    <string name="month_short_5">mag</string>
+    <string name="month_short_6">giu</string>
+    <string name="month_short_7">lug</string>
+    <string name="month_short_8">ago</string>
+    <string name="month_short_9">set</string>
+    <string name="month_short_10">ott</string>
+    <string name="month_short_11">nov</string>
+    <string name="month_short_12">dic</string>
+    <string name="date_pattern_exact">%1$s</string>
+    <string name="date_pattern_about">circa %1$s</string>
+    <string name="date_pattern_before">prima di %1$s</string>
+    <string name="date_pattern_after">dopo %1$s</string>
+    <string name="date_pattern_from">dal %1$s</string>
+    <string name="date_pattern_until">fino al %1$s</string>
+    <string name="date_pattern_between">tra %1$s e %2$s</string>
+    <string name="date_pattern_from_to">dal %1$s al %2$s</string>
+    <string name="date_pattern_estimated">stimato %1$s</string>
+    <string name="date_pattern_calculated">calcolato %1$s</string>
 </resources>

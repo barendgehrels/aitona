@@ -142,6 +142,8 @@ data class PersonMedia(
     val display: Boolean = false,
     val width: Int? = null,
     val height: Int? = null,
+    /** The size of the original file in bytes; null when not uploaded */
+    val byteCount: Long? = null,
     /** Also linked elsewhere (an OBJE record): another title shows there too, deleting only unlinks it here */
     val shared: Boolean = false,
     /** The individuals linked to it, this one too: those with an arrow from left to right, then the others */

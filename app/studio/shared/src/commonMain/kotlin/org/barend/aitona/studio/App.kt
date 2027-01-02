@@ -8,15 +8,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import org.barend.aitona.account.Permission
 import org.barend.aitona.administration.ImportButtons
 import org.barend.aitona.foundation.MessagesScaffold
-import org.barend.aitona.foundation.canPickFiles
 import org.barend.aitona.navigation.MainScreen
 import org.barend.aitona.tree.TreeScreen
 import org.barend.aitona.users.UsersSection
+import org.barend.aitona.foundation.DateDisplayLanguage
 
 @Composable
 fun App(viewModel: StudioViewModel = viewModel { StudioViewModel() }) {
     val container = viewModel.appContainer
     MaterialTheme {
+        DateDisplayLanguage()
         MessagesScaffold(container.messages) { padding ->
             MainScreen(
                 "Aitona Studio", container.session, container.accounts, container.tree, container.documents, container.info, container.messages, container.refresh,
@@ -37,7 +38,7 @@ fun App(viewModel: StudioViewModel = viewModel { StudioViewModel() }) {
                     container.tree, container.messages, modifier, key = "tree:${session.email}", refresh = container.refresh,
                     storage = container.localStorage,
                     canEdit = Permission.EDIT in session.permissions,
-                    canUploadMedia = Permission.UPLOAD_MEDIA in session.permissions && canPickFiles,
+                    canUploadMedia = Permission.UPLOAD_MEDIA in session.permissions,
                 )
             }
         }

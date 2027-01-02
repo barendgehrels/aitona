@@ -39,7 +39,7 @@ class SettingsViewModelTest {
             exportGedcom = { Result.success(file) }, messages,
             saveFile = { name, text -> saved += name to text; "/tmp/$name" },
         )
-        viewModel.onAction(SettingsAction.ExportGedcom)
+        viewModel.onAction(SettingsAction.ExportGedcom(person = null))
         assertTrue(viewModel.settingsUiState.value.isExporting)
         advanceUntilIdle()
         assertEquals(listOf(file.name to file.text), saved)
@@ -51,7 +51,7 @@ class SettingsViewModelTest {
     fun aCancelledSaveSaysNothing() = runTest(dispatcher) {
         val messages = MessageStore()
         val viewModel = SettingsViewModel(exportGedcom = { Result.success(file) }, messages, saveFile = { _, _ -> null })
-        viewModel.onAction(SettingsAction.ExportGedcom)
+        viewModel.onAction(SettingsAction.ExportGedcom(person = null))
         advanceUntilIdle()
         assertTrue(messages.messages.value.isEmpty())
         assertFalse(viewModel.settingsUiState.value.isExporting)
@@ -64,9 +64,30 @@ class SettingsViewModelTest {
             exportGedcom = { Result.failure(IllegalStateException("offline")) }, messages,
             saveFile = { _, _ -> error("not saved") },
         )
-        viewModel.onAction(SettingsAction.ExportGedcom)
+        viewModel.onAction(SettingsAction.ExportGedcom(person = null))
         advanceUntilIdle()
         assertTrue(messages.messages.value.single().isError)
         assertFalse(viewModel.settingsUiState.value.isExporting)
+    }
+
+    @Test
+    fun theDialogOpensAndClosesItsOwn() = runTest(dispatcher) {
+        val viewModel = SettingsViewModel(exportGedcom = { Result.success(file) }, MessageStore(), saveFile = { _, _ -> null })
+        assertFalse(viewModel.settingsUiState.value.isExportOpen)
+        viewModel.onAction(SettingsAction.OpenExport)
+        assertTrue(viewModel.settingsUiState.value.isExportOpen)
+        viewModel.onAction(SettingsAction.CloseExport)
+        assertFalse(viewModel.settingsUiState.value.isExportOpen)
+    }
+
+    @Test
+    fun theDialogStaysOpenDuringAnExportAndClosesAfterIt() = runTest(dispatcher) {
+        val viewModel = SettingsViewModel(exportGedcom = { Result.success(file) }, MessageStore(), saveFile = { _, _ -> "/tmp/x" })
+        viewModel.onAction(SettingsAction.OpenExport)
+        viewModel.onAction(SettingsAction.ExportGedcom(person = null))
+        viewModel.onAction(SettingsAction.CloseExport)   // ignored while exporting
+        assertTrue(viewModel.settingsUiState.value.isExportOpen)
+        advanceUntilIdle()
+        assertFalse(viewModel.settingsUiState.value.isExportOpen)
     }
 }

@@ -3,6 +3,8 @@ package org.barend.aitona.foundation
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.barend.aitona.charts.ChartTab
+import org.barend.aitona.charts.FAMILY_GENERATION_CHOICE
+import org.barend.aitona.charts.FAMILY_GENERATIONS
 import org.barend.aitona.tree.NodeText
 
 object StorageEntries {
@@ -24,6 +26,9 @@ object StorageEntries {
 
     /** The chart shown */
     val CHART = enumEntry<ChartTab>("chart")
+
+    /** The generations shown in the family chart; a value out of the choice starts with the default */
+    val GENERATIONS = StorageEntry<Int>("family_generations", { it.toString() }, { it.toInt().takeIf { n -> n in FAMILY_GENERATION_CHOICE } ?: FAMILY_GENERATIONS })
 }
 
 @Serializable

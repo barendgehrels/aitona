@@ -1,6 +1,13 @@
 package org.barend.aitona.foundation
 
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.domDataTransferOrNull
 import js.typedarrays.toByteArray
+import kotlin.js.unsafeCast
 import web.blob.arrayBuffer
 import web.events.EventHandler
 import web.html.InputType
@@ -27,8 +34,6 @@ private class BrowserKeyValueStore(private val prefix: String) : KeyValueStore {
 
 actual fun platformStore(appName: String): KeyValueStore = BrowserKeyValueStore("aitona-$appName.")
 
-actual val canSaveFiles: Boolean = true
-
 /** A download: the browser saves it in its downloads folder (or asks where) */
 @OptIn(ExperimentalWasmJsInterop::class)
 actual suspend fun saveTextFile(name: String, text: String): String? {
@@ -44,17 +49,22 @@ actual suspend fun saveTextFile(name: String, text: String): String? {
     return name
 }
 
-actual val canPickFiles: Boolean = true
-
-/** The browser's file chooser, through a hidden file input */
-actual suspend fun pickFile(): PickedFile? {
-    val input = web.dom.document.createElement(web.html.HtmlTagName.input)
-    input.type = InputType.fileInput
-    val file = kotlinx.coroutines.suspendCancellableCoroutine<web.file.File?> { continuation ->
-        input.onchange = EventHandler { if (continuation.isActive) continuation.resume(input.files?.item(0)) { _, _, _ -> } }
-        input.oncancel = EventHandler { if (continuation.isActive) continuation.resume(null) { _, _, _ -> } }
-        input.click()
-    } ?: return null
-    val buffer = file.arrayBuffer()
-    return PickedFile(file.name, js.typedarrays.Int8Array(buffer).toByteArray())
-}
+/** Files dragged from the file manager onto the page (the browser's DataTransfer) */
+@OptIn(ExperimentalComposeUiApi::class)
+actual fun Modifier.fileDrop(onDrop: (List<DroppedFile>) -> Unit): Modifier = dragAndDropTarget(
+    shouldStartDragAndDrop = { true },   // the file list is empty while dragging: checked on the drop
+    target = object : DragAndDropTarget {
+        override fun onDrop(event: DragAndDropEvent): Boolean {
+            val list = event.transferData?.domDataTransferOrNull?.files ?: return false
+            // The same JS File objects, with the newer wrapper types (size, arrayBuffer)
+            val files = buildList { for (index in 0 until list.length) list.item(index)?.let { add(it.unsafeCast<web.file.File>()) } }
+            if (files.isEmpty()) return false
+            onDrop(files.map { file ->
+                DroppedFile(file.name, file.size.toLong()) {
+                    js.typedarrays.Int8Array(file.arrayBuffer()).toByteArray()
+                }
+            })
+            return true
+        }
+    },
+)

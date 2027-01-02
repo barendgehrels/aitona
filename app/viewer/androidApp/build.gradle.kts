@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":app:viewer:shared"))
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.filekit.dialogs)   // FileKit.init(activity) in MainActivity
 
     implementation(libs.compose.uiToolingPreview)
     debugImplementation(libs.compose.uiTooling)
@@ -21,7 +22,12 @@ dependencies {
 
 android {
     namespace = "org.barend.aitona.viewer"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        val sdkParts = libs.versions.android.compileSdk.get().split(".")
+        version = release(sdkParts[0].toInt()) {
+            minorApiLevel = sdkParts.getOrElse(1) { "0" }.toInt()
+        }
+    }
 
     defaultConfig {
         applicationId = "org.barend.aitona.viewer"

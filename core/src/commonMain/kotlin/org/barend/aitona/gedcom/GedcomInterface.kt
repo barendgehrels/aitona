@@ -55,10 +55,49 @@ fun isValidMarkTag(tag: String): Boolean =
     tag.length in 1..MARK_TAG_MAX_LENGTH && tag.all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
 /**
- * GET /export: the whole tree as a GEDCOM 5.5.1 file (UTF-8), for any user with VIEW. The name of
- * the file is in Content-Disposition, made by [exportFileName].
+ * GET /export: the tree as a GEDCOM 5.5.1 file (UTF-8), for any user with VIEW, with the query of
+ * [ExportRequest]. The name of the file is in Content-Disposition, made by [exportFileName].
  */
 const val PATH_EXPORT = "export"
+
+/** What an export takes: everyone, or the branch around a person (see exportedRows in the importer) */
+enum class ExportScope(val parameter: String) {
+    EVERYONE("everyone"),
+
+    /** The descendants of the person, with all their spouses and the ascendants of those spouses */
+    DESCENDANTS("descendants"),
+
+    /** The ascendants of the person (the pedigree), with their siblings */
+    ASCENDANTS("ascendants"),
+}
+
+const val EXPORT_SCOPE_PARAMETER = "scope"
+const val EXPORT_PERSON_PARAMETER = "person"
+const val EXPORT_MEDIA_PARAMETER = "media"
+const val EXPORT_NOTES_PARAMETER = "notes"
+const val EXPORT_SOURCES_PARAMETER = "sources"
+
+/**
+ * The query of GET /export: the [scope] (with the [person] for a branch: the one selected in the
+ * app), and the switches: media off by default, notes and sources on.
+ */
+data class ExportRequest(
+    val scope: ExportScope = ExportScope.EVERYONE,
+    val person: Int? = null,
+    val media: Boolean = false,
+    val notes: Boolean = true,
+    val sources: Boolean = true,
+) {
+    /** "?scope=descendants&person=12&media=0&notes=1&sources=1" */
+    fun query(): String {
+        val parts = mutableListOf("$EXPORT_SCOPE_PARAMETER=${scope.parameter}")
+        person?.let { parts.add("$EXPORT_PERSON_PARAMETER=$it") }
+        parts.add("$EXPORT_MEDIA_PARAMETER=${if (media) 1 else 0}")
+        parts.add("$EXPORT_NOTES_PARAMETER=${if (notes) 1 else 0}")
+        parts.add("$EXPORT_SOURCES_PARAMETER=${if (sources) 1 else 0}")
+        return "?" + parts.joinToString("&")
+    }
+}
 
 /** "aitona-2026-12-06.ged", for the ISO date of the day */
 fun exportFileName(isoDate: String): String = "aitona-$isoDate.ged"

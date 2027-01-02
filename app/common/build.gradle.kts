@@ -36,7 +36,12 @@ kotlin {
     }
     android {
         namespace = "org.barend.aitona.common"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            val sdkParts = libs.versions.android.compileSdk.get().split(".")
+            version = release(sdkParts[0].toInt()) {
+                minorApiLevel = sdkParts.getOrElse(1) { "0" }.toInt()
+            }            
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
@@ -65,6 +70,8 @@ kotlin {
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.json)
             implementation(libs.kotlinx.serialization)
+            implementation(libs.filekit.core)
+            implementation(libs.filekit.dialogs)   // the file picker, on every platform
         }
         // Local storage: DataStore once, for Android, iOS and the desktop; the web has localStorage.
         // create(), because 'val x by creating' is deprecated since Gradle 9.6
@@ -78,16 +85,23 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
+        // Everything but the web: the FileKit save dialog (saveTextFile), for Android, iOS and the desktop
+        val nonWebMain = create("nonWebMain") {
+            dependsOn(commonMain.get())
+        }
         androidMain {
             dependsOn(dataStoreMain)
+            dependsOn(nonWebMain)
             dependencies { implementation(libs.ktor.client.okhttp) }
         }
         iosMain {
             dependsOn(dataStoreMain)
+            dependsOn(nonWebMain)
             dependencies { implementation(libs.ktor.client.darwin) }
         }
         jvmMain {
             dependsOn(dataStoreMain)
+            dependsOn(nonWebMain)
             dependencies { implementation(libs.ktor.client.java) }
         }
         webMain.dependencies {

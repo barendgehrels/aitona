@@ -27,4 +27,11 @@ class ImageViewerTest {
         val people = listOf(MediaPerson(5, 0.1, 0.5), MediaPerson(2, 0.6, 0.4), MediaPerson(9))
         assertEquals(mapOf(5 to 1, 2 to 2), arrowNumbers(people))
     }
+
+    @Test
+    fun megabytesWithOneDecimal() {
+        assertEquals("2.4 MB", megabytes(2_500_000))   // 2.38 MiB
+        assertEquals("1.0 MB", megabytes(1_048_576))
+        assertEquals("0.0 MB", megabytes(10_000))
+    }
 }

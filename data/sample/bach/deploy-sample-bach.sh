@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+# This script deploys media to the r2 bucket
+
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -17,11 +19,11 @@ cd ${root}/service
 echo "== Deploying media to bucket ${bucket}"
 
 # For the welcome/help text
-WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/texts/tree-info.md --env bach --file ../data/sample/bach/tree-info.md --remote
+WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/texts/tree-info.md --env bach --file ../data/sample/bach/for-r2/tree-info.md --remote
 
 # For the documents
-WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/articles/bach-sample.pdf --file ../data/sample/bach/bach-sample.pdf --remote
-WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/articles/bach-origin.pdf --file ../data/sample/bach/bach-origin.pdf --remote
-WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/index.json --file ../data/sample/bach/index.json --remote
-WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/index-nl.json --file ../data/sample/bach/index-nl.json --remote
+WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/articles/bach-sample.pdf --file ../data/sample/bach/for-r2/bach-sample.pdf --remote
+WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/articles/bach-origin.pdf --file ../data/sample/bach/for-r2/bach-origin.pdf --remote
+WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/index.json --file ../data/sample/bach/for-r2/index.json --remote
+WRANGLER_LOG=error npx wrangler r2 object put ${bucket}/documents/index-nl.json --file ../data/sample/bach/for-r2/index-nl.json --remote
 

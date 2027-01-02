@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.dialogs.init
 import org.barend.aitona.foundation.initAndroidPlatform
 
 class MainActivity : ComponentActivity() {
@@ -11,6 +13,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         initAndroidPlatform(this)   // before the app: local storage needs the context
+        FileKit.init(this)          // the file picker needs the activity, before it is opened
 
         setContent {
             App()

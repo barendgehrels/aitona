@@ -26,7 +26,7 @@ import org.barend.aitona.account.UploadTokenResponse
 import org.barend.aitona.account.UPLOAD_TOKEN_VARIABLE
 import org.barend.aitona.foundation.MessageStore
 import org.barend.aitona.foundation.RefreshSignal
-import org.barend.aitona.foundation.canPickFiles
+import org.barend.aitona.foundation.ServiceSettings
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_cancel
 import org.barend.aitona.resources.button_close
@@ -54,12 +54,13 @@ fun ImportButtons(
     viewModel: ImportViewModel = viewModel(key = "import:$key") { ImportViewModel(gateway, messages, refresh) },
 ) {
     val uiState by viewModel.importUiState.collectAsState()
-    ImportButtonsContent(uiState, viewModel::onAction)
+    val hasGedcom = ServiceSettings.config.collectAsState().value.hasGedcom
+    ImportButtonsContent(uiState, viewModel::onAction, hasGedcom)
 }
 
 @Composable
-fun ImportButtonsContent(uiState: ImportUiState, onAction: (ImportAction) -> Unit) {
-    if (canPickFiles) {
+fun ImportButtonsContent(uiState: ImportUiState, onAction: (ImportAction) -> Unit, hasGedcom: Boolean = true) {
+    if (hasGedcom) {
         OutlinedButton(onClick = { onAction(ImportAction.Open) }, enabled = !uiState.isImporting) {
             Text(stringResource(if (uiState.isImporting) Res.string.import_importing else Res.string.import_gedcom))
         }
@@ -67,7 +68,7 @@ fun ImportButtonsContent(uiState: ImportUiState, onAction: (ImportAction) -> Uni
     OutlinedButton(onClick = { onAction(ImportAction.GetUploadToken) }, enabled = !uiState.isGettingToken) {
         Text(stringResource(Res.string.upload_media))
     }
-    uiState.draft?.let { ImportDialog(it, uiState, onAction) }
+    uiState.draft?.takeIf { hasGedcom }?.let { ImportDialog(it, uiState, onAction) }
     uiState.uploadToken?.let { UploadTokenDialog(it, onAction) }
 }
 

@@ -181,6 +181,9 @@ Optional variables:
 - `MAX_MEDIA_BYTES`: optional. The largest media file in bytes, as a number: `4194304` (4 MB) by
   default, without the var. Larger uploads are refused with 413. The apps and the CLI still check
   against 4 MB themselves. Note that it is an `Int` variable.
+- `HAS_NOTES`, `HAS_SOURCES`, `HAS_DOCUMENTS`, `HAS_GEDCOM`: optional. `false` hides the notes, the
+  sources, the documents, or the GEDCOM export and import in the apps; `true` by default, without
+  the var. Note that they are `Boolean` variables.
 - `ALLOW_REPLACING_IMPORT`: optional. `true` lets an import replace all data, also when the
   database already has individuals. Without it (the default), only the first import replaces
   (into an empty database); after that only additions are accepted, so nobody replaces everyone's
@@ -229,7 +232,7 @@ Rate limits don't inherit into an environment either: each environment lists all
 - `MAIL_LIMITER`: the emails (the Resend quota): the resets, and the invites apart.
 - `READ_LIMITER`: `/tree` and the links of originals and documents, per user (else IP).
 - `UPLOAD_LIMITER`: media uploads per user (the CLI too: it waits and tries again).
-- `EXPORT_LIMITER`: `/export` (the whole tree as GEDCOM) per user (else IP).
+- `EXPORT_LIMITER`: `/export` (the tree as GEDCOM) per user (else IP).
 
 ### `assets`
 

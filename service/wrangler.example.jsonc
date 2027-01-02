@@ -12,7 +12,11 @@
     "SITE_NAME": "Family tree <tree>",
     "MAIL_FROM": "Family tree <tree@verified.domain>",
     "STUDIO_URL": "",
-    "MAX_MEDIA_BYTES": 4194304
+    "MAX_MEDIA_BYTES": 4194304,
+    "HAS_NOTES": true,
+    "HAS_SOURCES": true,
+    "HAS_DOCUMENTS": true,
+    "HAS_GEDCOM": true
   },
   "d1_databases": [
     {
@@ -85,7 +89,11 @@
         "SITE_NAME": "Bach Family Tree",
         "MAIL_FROM": "Bach Family Tree <bach@example.com>",
         "STUDIO_URL": "", // optional
-        "MAX_MEDIA_BYTES": 4194304 // optional, a number: the largest media file in bytes
+        "MAX_MEDIA_BYTES": 4194304, // optional, a number: the largest media file in bytes
+        "HAS_NOTES": true, // optional, a boolean: false hides the notes
+        "HAS_SOURCES": true, // optional, a boolean: false hides the sources
+        "HAS_DOCUMENTS": true, // optional, a boolean: false hides the documents
+        "HAS_GEDCOM": true // optional, a boolean: false hides the GEDCOM export and import
       },
       "d1_databases": [
         {

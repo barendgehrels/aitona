@@ -10,4 +10,10 @@ import web.http.Response
 suspend fun handleConfig(call: Call): Response = jsonResponse(serviceConfig(call.env))
 
 /** All settings the apps get: one place to add a new one */
-fun serviceConfig(env: Env): ServiceConfig = ServiceConfig(maxMediaBytes = maxMediaBytes(env))
+fun serviceConfig(env: Env): ServiceConfig = ServiceConfig(
+    maxMediaBytes = maxMediaBytes(env),
+    hasNotes = env.HAS_NOTES != false,
+    hasSources = env.HAS_SOURCES != false,
+    hasDocuments = env.HAS_DOCUMENTS != false,
+    hasGedcom = env.HAS_GEDCOM != false,
+)

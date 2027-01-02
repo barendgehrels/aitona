@@ -25,7 +25,12 @@ kotlin {
     }
     android {
        namespace = "org.barend.aitona.core"
-       compileSdk = libs.versions.android.compileSdk.get().toInt()
+       compileSdk {
+           val sdkParts = libs.versions.android.compileSdk.get().split(".")
+           version = release(sdkParts[0].toInt()) {
+               minorApiLevel = sdkParts.getOrElse(1) { "0" }.toInt()
+           }
+       }
        minSdk = libs.versions.android.minSdk.get().toInt()
        compilerOptions {
            jvmTarget = JvmTarget.JVM_11

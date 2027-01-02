@@ -92,6 +92,8 @@ import androidx.compose.ui.window.DialogProperties
 import org.barend.aitona.tree.TreeAction
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import org.barend.aitona.foundation.displayedDate
 
 private val ARROW_COLOR = Color(0xFFD32F2F)
 /** The arrow a click places, in the Studio */
@@ -123,6 +125,7 @@ fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onActi
                     }
                     TextButton(onClick = close) { Text(stringResource(Res.string.button_close)) }
                 }
+                imageInfo(item, bitmap)?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
                 val numbers = arrowNumbers(item.people)
                 val onPlace: ((Double, Double) -> Unit)? = view.placing.takeIf { canEdit && !view.isSaving }?.let { person ->
                     { x, y -> onAction(TreeAction.SetArrow(person, x, y)) }
@@ -163,6 +166,20 @@ fun ImageViewer(view: ImageView, item: PersonMedia, bitmap: ImageBitmap?, onActi
         }
     }
 }
+
+/** Under the title: "1024 x 768, 2.3 MB"; the size of the original, nothing for what is not known */
+private fun imageInfo(item: PersonMedia, bitmap: ImageBitmap?): String? {
+    val width = item.width ?: bitmap?.width
+    val height = item.height ?: bitmap?.height
+    val size = item.byteCount?.let { megabytes(it) }
+    return listOfNotNull(
+        if (width != null && height != null) "$width x $height" else null,
+        size,
+    ).takeIf { it.isNotEmpty() }?.joinToString(", ")
+}
+
+/** "2.3 MB": one decimal, rounded */
+internal fun megabytes(count: Long): String = "${(count / 1048576.0 * 10).roundToLong() / 10.0} MB"
 
 /** Where the image is drawn in a space of [width] by [height]: as large as fits, centered */
 internal fun fittedRect(width: Float, height: Float, imageWidth: Int, imageHeight: Int): Rect {
@@ -434,7 +451,7 @@ private fun ImageDetails(view: ImageView, item: PersonMedia, onAction: (TreeActi
             }
             notes?.let { NoteButton(it, NoteTarget(media = item.id), enabled) }
         } else {
-            item.date?.let { Text(it, style = small) }
+            item.date?.let { Text(displayedDate(it), style = small) }
         }
         for (note in item.notes) {
             val text = note.text?.takeIf { it.isNotBlank() } ?: continue

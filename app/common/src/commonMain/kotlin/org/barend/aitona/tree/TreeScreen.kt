@@ -42,6 +42,7 @@ import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.person.EventEditor
 import org.barend.aitona.person.NamesEditor
 import org.barend.aitona.person.NoPersonSelected
+import org.barend.aitona.foundation.DroppedFile
 import org.barend.aitona.person.MediaEditor
 import org.barend.aitona.person.RelativeEditor
 import org.barend.aitona.person.DeleteIndividualDialog
@@ -79,6 +80,7 @@ private class Editing(onAction: (TreeAction) -> Unit, canUploadMedia: Boolean) {
     val onAddNote: () -> Unit = { onAction(TreeAction.AddNote) }
     val onEditMedia: (Int) -> Unit = { onAction(TreeAction.EditMedia(it)) }
     val onAddMedia: (() -> Unit)? = if (canUploadMedia) ({ onAction(TreeAction.AddMedia) }) else null
+    val onDropMedia: ((List<DroppedFile>) -> Unit)? = if (canUploadMedia) ({ files -> onAction(TreeAction.AddDroppedMedia(files)) }) else null
 }
 
 /** From this width: the tree, the details and the relations side by side */
@@ -304,7 +306,7 @@ private fun WideLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, scr
                 modifier = Modifier.weight(0.45f),
                 contentModifier = Modifier.verticalScroll(rememberScrollState()),
                 onEditNote = editing?.onEditNote, onMoveNote = editing?.onMoveNote, onAddNote = editing?.onAddNote,
-                onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia,
+                onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia, onDropMedia = editing?.onDropMedia,
                 onEditCitation = editing?.onEditCitation, onMoveCitation = editing?.onMoveCitation, onAddCitation = editing?.onAddCitation,
             )
         }
@@ -346,7 +348,7 @@ private fun NarrowLayout(uiState: TreeUiState, onAction: (TreeAction) -> Unit, e
         PersonNotesAndMedia(
             relations, uiState.person, uiState.thumbnails, onAction, failedMedia = uiState.failedMedia,
             onEditNote = editing?.onEditNote, onMoveNote = editing?.onMoveNote, onAddNote = editing?.onAddNote,
-            onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia,
+            onEditMedia = editing?.onEditMedia, onAddMedia = editing?.onAddMedia, onDropMedia = editing?.onDropMedia,
             onEditCitation = editing?.onEditCitation, onMoveCitation = editing?.onMoveCitation, onAddCitation = editing?.onAddCitation,
         )
         for (section in relationSections(relations)) {

@@ -1,18 +1,24 @@
 package org.barend.aitona.foundation
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.barend.aitona.config.ServiceConfig
-import org.barend.aitona.person.MAX_MEDIA_BYTES
 
 /**
  * The settings of the service (POST /config), loaded once at start. Until they are loaded, the
- * defaults of core apply.
+ * defaults of core apply. The screens collect [config], so they show the change when it arrives.
  */
 object ServiceSettings {
+    private val state = MutableStateFlow(ServiceConfig())
+
+    /** The settings of the service */
+    val config: StateFlow<ServiceConfig> = state.asStateFlow()
+
     /** The largest media file in bytes */
-    var maxMediaBytes: Long = MAX_MEDIA_BYTES
-        private set
+    val maxMediaBytes: Long get() = state.value.maxMediaBytes
 
     fun update(config: ServiceConfig) {
-        maxMediaBytes = config.maxMediaBytes
+        state.value = config
     }
 }

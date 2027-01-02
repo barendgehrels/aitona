@@ -108,6 +108,7 @@ import org.barend.aitona.resources.problem_relative_no_name
 import org.barend.aitona.resources.event_registered_partnership
 import org.barend.aitona.resources.problem_unknown_event_kind
 import org.jetbrains.compose.resources.StringResource
+import org.barend.aitona.foundation.displayedDate
 
 /** The GEDCOM 5.5.5 individual and family events and attributes, in words */
 private val EVENT_LABELS: Map<String, StringResource> = mapOf(
@@ -194,7 +195,7 @@ fun eventTitle(event: PersonEvent): UiText {
 
 /** Date and place: "2 Oct 1822, Weston" */
 fun eventWhenAndWhere(event: PersonEvent): String =
-    listOfNotNull(event.date.orNullIfBlank(), event.place.orNullIfBlank()).joinToString(", ")
+    listOfNotNull(event.date.orNullIfBlank()?.let(::displayedDate), event.place.orNullIfBlank()).joinToString(", ")
 
 /**
  * The rest of an event, one line each: the value of an attribute, the type (if not the title),

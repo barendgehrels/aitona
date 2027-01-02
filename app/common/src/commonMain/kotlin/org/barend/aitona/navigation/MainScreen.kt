@@ -22,10 +22,12 @@ import org.barend.aitona.documents.DocumentsScreen
 import org.barend.aitona.foundation.MessageStore
 import org.barend.aitona.foundation.RefreshSignal
 import org.barend.aitona.foundation.Session
+import org.barend.aitona.foundation.ServiceSettings
 import org.barend.aitona.foundation.SessionStore
 import org.barend.aitona.info.InfoGateway
 import org.barend.aitona.info.InfoScreen
 import org.barend.aitona.settings.SettingsScreen
+import org.barend.aitona.tree.RelationLink
 import org.barend.aitona.tree.TreeGateway
 import org.barend.aitona.tree.treeViewModel
 import org.barend.aitona.foundation.LocalStorage
@@ -81,7 +83,11 @@ fun MainScreen(
         }
     }
     // A part that needs a login, without one: the settings, to log in, without forgetting it
-    val active = if (canRead || !selected.needsLogin) selected else Destination.Settings
+    // The settings of the service: without documents (HAS_DOCUMENTS), that part is left out
+    val config by ServiceSettings.config.collectAsState()
+    val destinations = Destination.entries.filter { it != Destination.Documents || config.hasDocuments }
+    val shown = if (selected !in destinations) Destination.Tree else selected
+    val active = if (canRead || !shown.needsLogin) shown else Destination.Settings
     // Each part keeps its own state (scrolling, the narrow layout's details) while another is shown
     val saveableState = rememberSaveableStateHolder()
     // The view models of the user (keyed by email too) end when they log out
@@ -90,6 +96,7 @@ fun MainScreen(
             active,
             onSelect = { selected = it },
             modifier = modifier,
+            destinations = destinations,
             isEnabled = { canRead || !it.needsLogin },
         ) { contentModifier ->
             saveableState.SaveableStateProvider("${active.name}:${current.email}") {
@@ -98,11 +105,15 @@ fun MainScreen(
                     Destination.Charts -> ChartsScreen(treeViewModel(gateway, messages, "tree:${current.email}", refresh, storage), contentModifier)
                     Destination.Documents -> DocumentsScreen(documents, messages, contentModifier, key = "documents:${current.email}", refresh = refresh)
                     Destination.Info -> InfoScreen(info, messages, contentModifier, key = "info:${current.email}", refresh = refresh)
-                    Destination.Settings ->
+                    Destination.Settings -> {
+                        // The export of a branch is around the person selected in the tree (the tree's state, as the Charts')
+                        val treeState = treeViewModel(gateway, messages, "tree:${current.email}", refresh, storage)
+                            .treeUiState.collectAsState().value
+                        val selectedPerson = treeState.relations?.individual?.takeIf { it.id == treeState.selectedRow?.individualId }
                         if (isPublic) {
                             SettingsScreen(
                                 gateway, messages, contentModifier, key = "settings:public",
-                                onReload = refresh::request,
+                                onReload = refresh::request, selectedPerson = selectedPerson,
                             )
                         } else if (!isLoggedIn) {
                             LoginContent(
@@ -119,8 +130,10 @@ fun MainScreen(
                                 users = users(current),
                                 gedcomActions = { gedcomActions(current) },
                                 onReload = refresh::request,
+                                selectedPerson = selectedPerson,
                             )
                         }
+                    }
                 }
             }
         }

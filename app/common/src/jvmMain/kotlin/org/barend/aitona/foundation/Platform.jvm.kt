@@ -1,10 +1,15 @@
 package org.barend.aitona.foundation
 
-import org.barend.aitona.resources.Res
-import org.barend.aitona.resources.dialog_save
-import org.barend.aitona.resources.dialog_choose_file
-import org.jetbrains.compose.resources.getString
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
+import java.awt.datatransfer.DataFlavor
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 actual fun reachableUrl(url: String): String = url
 
@@ -18,31 +23,20 @@ actual fun platformStore(appName: String): KeyValueStore {
     return DataStoreKeyValueStore.at(File(folder, dataStoreFileName(appName)).absolutePath)
 }
 
-actual val canSaveFiles: Boolean = true
-
-/** The native save dialog (modal: it runs on the UI thread), then the file written on an IO thread */
-actual suspend fun saveTextFile(name: String, text: String): String? {
-    val dialog = java.awt.FileDialog(null as java.awt.Frame?, getString(Res.string.dialog_save), java.awt.FileDialog.SAVE).apply {
-        file = name
-        isVisible = true
-    }
-    val directory = dialog.directory ?: return null
-    val chosen = dialog.file ?: return null
-    val target = File(directory, chosen)
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { target.writeText(text, Charsets.UTF_8) }
-    return target.absolutePath
-}
-
-actual val canPickFiles: Boolean = true
-
-/** The native open dialog (modal: it runs on the UI thread), then the file read on an IO thread */
-actual suspend fun pickFile(): PickedFile? {
-    val dialog = java.awt.FileDialog(null as java.awt.Frame?, getString(Res.string.dialog_choose_file), java.awt.FileDialog.LOAD).apply {
-        isVisible = true
-    }
-    val directory = dialog.directory ?: return null
-    val chosen = dialog.file ?: return null
-    val source = File(directory, chosen)
-    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { source.readBytes() }
-    return PickedFile(source.name, bytes)
-}
+/** Files dragged from the file manager onto the window */
+@OptIn(ExperimentalComposeUiApi::class)
+actual fun Modifier.fileDrop(onDrop: (List<DroppedFile>) -> Unit): Modifier = dragAndDropTarget(
+    shouldStartDragAndDrop = { event -> event.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) },
+    target = object : DragAndDropTarget {
+        override fun onDrop(event: DragAndDropEvent): Boolean {
+            val files = runCatching { event.awtTransferable.getTransferData(DataFlavor.javaFileListFlavor) as List<*> }
+                .getOrNull()
+                ?.filterIsInstance<File>()
+                ?.filter { it.isFile }
+                .orEmpty()
+            if (files.isEmpty()) return false
+            onDrop(files.map { file -> DroppedFile(file.name, file.length()) { withContext(Dispatchers.IO) { file.readBytes() } } })
+            return true
+        }
+    },
+)

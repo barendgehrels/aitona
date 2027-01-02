@@ -45,10 +45,10 @@ fun isPortraitWindow(): Boolean {
 
 /** The bar at the bottom, in portrait: icons only, as the rail */
 @Composable
-private fun AppNavigationBar(active: Destination, isEnabled: (Destination) -> Boolean, onSelect: (Destination) -> Unit) {
+private fun AppNavigationBar(active: Destination, destinations: List<Destination>, isEnabled: (Destination) -> Boolean, onSelect: (Destination) -> Unit) {
     // No insets: the scaffold around the app already keeps clear of the system bars
     NavigationBar(windowInsets = WindowInsets(0)) {
-        for (destination in Destination.entries) {
+        for (destination in destinations) {
             val label = stringResource(destination.label)
             // A direct child of the bar's row, which gives each item its share of the width:
             // the hint goes around the icon, not around the item
@@ -69,11 +69,11 @@ private fun AppNavigationBar(active: Destination, isEnabled: (Destination) -> Bo
 
 /** The rail at the start, in landscape, where height is scarce: icons only, as the bar */
 @Composable
-private fun AppNavigationRail(active: Destination, isEnabled: (Destination) -> Boolean, onSelect: (Destination) -> Unit) {
+private fun AppNavigationRail(active: Destination, destinations: List<Destination>, isEnabled: (Destination) -> Boolean, onSelect: (Destination) -> Unit) {
     NavigationRail(windowInsets = WindowInsets(0)) {
         // Centered by spacers: a column filling the rail would make the rail as wide as the screen
         Spacer(Modifier.weight(1f))
-        for (destination in Destination.entries) {
+        for (destination in destinations) {
             val label = stringResource(destination.label)
             Hint(label, TooltipAnchorPosition.End) {
                 NavigationRailItem(
@@ -99,17 +99,19 @@ fun AppNavigation(
     active: Destination,
     onSelect: (Destination) -> Unit,
     modifier: Modifier = Modifier,
+    /** The parts shown in the bar and the rail, in order: without a part, it is left out (HAS_DOCUMENTS) */
+    destinations: List<Destination> = Destination.entries,
     isEnabled: (Destination) -> Boolean = { true },
     content: @Composable (Modifier) -> Unit,
 ) {
     if (isPortraitWindow()) {
         Column(modifier.fillMaxSize()) {
             content(Modifier.weight(1f))
-            AppNavigationBar(active, isEnabled, onSelect)
+            AppNavigationBar(active, destinations, isEnabled, onSelect)
         }
     } else {
         Row(modifier.fillMaxSize()) {
-            AppNavigationRail(active, isEnabled, onSelect)
+            AppNavigationRail(active, destinations, isEnabled, onSelect)
             VerticalDivider()
             content(Modifier.weight(1f))
         }

@@ -6,6 +6,9 @@ import org.barend.aitona.resources.person_sources_tab
 import org.barend.aitona.resources.move_down
 import org.barend.aitona.resources.move_up
 import androidx.compose.material3.IconButton
+import org.barend.aitona.foundation.DroppedFile
+import org.barend.aitona.foundation.ServiceSettings
+import org.barend.aitona.foundation.fileDrop
 import org.barend.aitona.resources.Res
 import org.barend.aitona.resources.button_edit
 import org.barend.aitona.resources.button_open
@@ -82,6 +85,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,6 +96,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import org.barend.aitona.tree.RelationLink
 import org.barend.aitona.tree.Relations
+import org.barend.aitona.foundation.displayedDate
 
 // The parts of the details of the selected individual, after the Delphi version: names and ids
 // on top, the events in the center, notes and media below, and the relations on the right.
@@ -340,22 +345,33 @@ fun PersonNotesAndMedia(
     onAddNote: (() -> Unit)? = null,
     onEditMedia: ((Int) -> Unit)? = null,
     onAddMedia: (() -> Unit)? = null,
+    /** Files dropped on the media tab (adding needs UPLOAD_MEDIA too) */
+    onDropMedia: ((List<DroppedFile>) -> Unit)? = null,
     onEditCitation: ((CitationItem) -> Unit)? = null,
     onMoveCitation: ((CitationItem, Boolean) -> Unit)? = null,
     onAddCitation: (() -> Unit)? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(MEDIA_TAB) }
+    val config by ServiceSettings.config.collectAsState()
     val notes = person?.let(::allNotes).orEmpty()
     val media = person?.media.orEmpty().sortedForGallery()
     val citations = person?.let(::allCitations).orEmpty()
+    // The notes and the sources can be left out (HAS_NOTES, HAS_SOURCES): then their tab is not shown
+    val tabs = listOfNotNull(MEDIA_TAB, NOTES_TAB.takeIf { config.hasNotes }, SOURCES_TAB.takeIf { config.hasSources })
+    val shownTab = if (tab in tabs) tab else MEDIA_TAB
     Column(modifier.fillMaxWidth()) {
-        PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == MEDIA_TAB, onClick = { tab = MEDIA_TAB }, text = { Text(stringResource(Res.string.person_media_tab, media.size)) })
-            Tab(selected = tab == NOTES_TAB, onClick = { tab = NOTES_TAB }, text = { Text(stringResource(Res.string.person_notes_tab, notes.size)) })
-            Tab(selected = tab == SOURCES_TAB, onClick = { tab = SOURCES_TAB }, text = { Text(stringResource(Res.string.person_sources_tab, citations.size)) })
+        PrimaryTabRow(selectedTabIndex = tabs.indexOf(shownTab)) {
+            Tab(selected = shownTab == MEDIA_TAB, onClick = { tab = MEDIA_TAB }, text = { Text(stringResource(Res.string.person_media_tab, media.size)) })
+            if (config.hasNotes) {
+                Tab(selected = shownTab == NOTES_TAB, onClick = { tab = NOTES_TAB }, text = { Text(stringResource(Res.string.person_notes_tab, notes.size)) })
+            }
+            if (config.hasSources) {
+                Tab(selected = shownTab == SOURCES_TAB, onClick = { tab = SOURCES_TAB }, text = { Text(stringResource(Res.string.person_sources_tab, citations.size)) })
+            }
         }
-        Column(contentModifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (tab == SOURCES_TAB) {
+        val dropModifier = if (onDropMedia != null && shownTab == MEDIA_TAB) Modifier.fileDrop(onDropMedia) else Modifier
+        Column(contentModifier.then(dropModifier).fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (shownTab == SOURCES_TAB) {
                 if (onAddCitation != null && person != null) {
                     TextButton(onClick = onAddCitation) {
                         Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -389,7 +405,7 @@ fun PersonNotesAndMedia(
                         }
                     }
                 }
-            } else if (tab == NOTES_TAB) {
+            } else if (shownTab == NOTES_TAB) {
                 if (onAddNote != null && person != null) {
                     TextButton(onClick = onAddNote) {
                         Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -515,7 +531,7 @@ private fun MediaGrid(
                     }
                 }
                 Text(mediaTitle(item), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                item.date?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+                item.date?.let { Text(displayedDate(it), style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
                 for (note in item.notes) {
                     note.text?.takeIf { it.isNotBlank() }?.let { Text(shortenNote(it), style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
                 }

@@ -74,6 +74,8 @@
     <string name="message_exported_to">Exportiert nach %1$s</string>
     <string name="message_not_saved">Nicht gespeichert: %1$s</string>
     <string name="message_not_read">Nicht gelesen: %1$s</string>
+    <string name="message_media_added">%1$d Bilder hinzugefügt</string>
+    <string name="message_media_skipped">%1$d Dateien übersprungen: kein Bild oder zu groß</string>
     <string name="message_relative_added">%1$s wurde hinzugefügt</string>
     <string name="message_new_relative_added">Die neue verwandte Person wurde hinzugefügt</string>
     <string name="message_deleted">%1$s wurde gelöscht</string>
@@ -349,8 +351,16 @@
     <string name="settings_account">Konto</string>
     <string name="settings_reload_text">Der Stammbaum und die Dokumente neu vom Server, mit den Änderungen, die anderswo gemacht wurden.</string>
     <string name="settings_export_title">Exportieren</string>
-    <string name="settings_export_text">Der ganze Stammbaum als GEDCOM-Datei.</string>
-    <string name="settings_export_unavailable">Exportieren geht in der Desktop- und in der Web-App.</string>
+    <string name="settings_export_scope">Was exportieren</string>
+    <string name="settings_export_scope_everyone">Alle (die ganze Datenbank)</string>
+    <string name="settings_export_scope_descendants">Nachkommen</string>
+    <string name="settings_export_scope_descendants_of">Nachkommen von ‘%1$s’</string>
+    <string name="settings_export_scope_ascendants">Vorfahren</string>
+    <string name="settings_export_scope_ascendants_of">Vorfahren von ‘%1$s’</string>
+    <string name="settings_export_scope_hint">Wähle eine Person im Stammbaum, um einen Zweig um sie herum zu exportieren.</string>
+    <string name="settings_export_media">Objekte (Medien)</string>
+    <string name="settings_export_notes">Notizen</string>
+    <string name="settings_export_sources">Zitate und Quellen</string>
 
     <!-- Sources and citations -->
     <string name="problem_citation_no_source">Ein Quellenverweis braucht eine Quelle</string>
@@ -541,4 +551,27 @@
     <string name="tree_left_out">Ausgelassen (%1$s)</string>
     <string name="media_no_preview">Keine Vorschau verfügbar</string>
     <string name="note_target_image">Bild: %1$s</string>
+    <!-- Dates as people read them (DateDisplay): short months, and a pattern per kind -->
+    <string name="month_short_1">Jan</string>
+    <string name="month_short_2">Feb</string>
+    <string name="month_short_3">Mär</string>
+    <string name="month_short_4">Apr</string>
+    <string name="month_short_5">Mai</string>
+    <string name="month_short_6">Jun</string>
+    <string name="month_short_7">Jul</string>
+    <string name="month_short_8">Aug</string>
+    <string name="month_short_9">Sep</string>
+    <string name="month_short_10">Okt</string>
+    <string name="month_short_11">Nov</string>
+    <string name="month_short_12">Dez</string>
+    <string name="date_pattern_exact">%1$s</string>
+    <string name="date_pattern_about">etwa %1$s</string>
+    <string name="date_pattern_before">vor %1$s</string>
+    <string name="date_pattern_after">nach %1$s</string>
+    <string name="date_pattern_from">ab %1$s</string>
+    <string name="date_pattern_until">bis %1$s</string>
+    <string name="date_pattern_between">zwischen %1$s und %2$s</string>
+    <string name="date_pattern_from_to">von %1$s bis %2$s</string>
+    <string name="date_pattern_estimated">geschätzt %1$s</string>
+    <string name="date_pattern_calculated">berechnet %1$s</string>
 </resources>

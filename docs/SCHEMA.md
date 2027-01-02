@@ -112,3 +112,21 @@ unused inline notes and objects. Deleting a note, image or name becomes one `DEL
   stored: a full import leaves them out, with a message.
 - **New ids:** the database provides the new id, and the XREF follows from it.
 - `gedcom-cli --check` should find nothing but unused notes and objects.
+
+## Planned: links by id
+
+Separate from the media download, and not started. Today a multimedia record (`gc_OBJE`) points to
+its file by the path in `gcFILE`, and `ai_media` matches it by `ai_media.file = gc_OBJE.gcFILE`
+(`TreeQuery.kt`, `PersonQuery.kt`). Everything else in the schema links by id. That is a weak spot:
+renaming a file in one table, but not the other, silently loses the image, and the text join is
+harder to read than an id.
+
+Plan, to be decided:
+
+- **`gc_OBJE` gets a reference to `ai_media.id`** (a column and a foreign key), filled from the
+  path on upload and on import. The path stays in `gcFILE`, because GEDCOM needs it for the export.
+- **A rename** then changes one row, not a match between tables.
+- **Unresolved paths:** an object whose file is not in `ai_media` (not uploaded yet) keeps a NULL
+  reference and its path, as now. The importer must still accept the file list as it is.
+- **Migration:** a backfill from `gcFILE`, with a check of how many objects match no file, before
+  the old match is dropped.

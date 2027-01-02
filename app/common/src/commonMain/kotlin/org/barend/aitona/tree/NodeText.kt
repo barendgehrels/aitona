@@ -1,6 +1,7 @@
 package org.barend.aitona.tree
 
 import org.barend.aitona.person.displayName
+import org.barend.aitona.foundation.displayedDate
 
 /** What a node of the tree shows, after the node formatters of the Delphi version. */
 enum class NodeText {
@@ -36,6 +37,6 @@ fun nodeText(individual: TreeIndividual, nodeText: NodeText, descendants: Int = 
 }
 
 private fun withEvent(name: String, sign: String, event: TreeEvent?): String {
-    val parts = listOfNotNull(event?.date?.takeIf { it.isNotBlank() }, event?.place?.takeIf { it.isNotBlank() })
+    val parts = listOfNotNull(event?.date?.takeIf { it.isNotBlank() }?.let(::displayedDate), event?.place?.takeIf { it.isNotBlank() })
     return if (parts.isEmpty()) name else "$name, $sign ${parts.joinToString(", ")}"
 }
